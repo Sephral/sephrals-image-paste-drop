@@ -7,6 +7,7 @@ This manual covers the details. For a quick overview see the [README](README.md)
 * Pasted clipboard images, videos and image links outside of text inputs
 * Dropped image and video files and dropped image URLs outside of text inputs
 * Drops and pastes onto a token, a tile or an open actor, item or journal sheet, which change that one (see [Drop onto a token, tile or sheet](#drop-onto-a-token-tile-or-sheet))
+* Sound files (mp3, ogg, oga, opus, wav, flac, m4a, aac, and WebM without a picture): an ambient sound on the board or a sound in a playlist (see [Sound files](#sound-files))
 * Several images at once: several pasted or dropped image files, several image links pasted one per line, or several links dropped together
 * Two keyboard shortcuts that skip the dialog (see [Keyboard shortcuts](#keyboard-shortcuts))
 
@@ -56,6 +57,25 @@ You can still pick another target in the dialog. A target chosen because of wher
 Only tokens, actors, items and journal entries you may change count, and only tokens you can see on the canvas. On Foundry v14 that is the level you are viewing. Tokens win over map pins, and map pins win over tiles. While the tile controls are active, tiles win first. While the notes controls are active, map pins win first. Tiles that cover half of the scene or more, such as overlays and roofs, only count while the tile controls are active, so they do not catch every drop meant for an empty spot. Sheets you can only look at, and sheets from locked compendiums, keep the usual dialog. Portraits and item images only take images, so a video dropped onto an actor or item sheet gets your usual target.
 
 Several images at once always get the dialog for several images.
+
+## Sound files
+
+Pasted or dropped sound files do not open the import dialog, they are placed at once. Several files in one paste or drop are all handled. A sound file is recognised by its type (`audio/*`) or, when the browser names no type, by its extension. A WebM is a sound only when it has no picture: the module reads its metadata, a WebM with a picture stays a video and goes the usual way. Pictures and videos in the same paste or drop keep their dialog.
+
+Where a sound goes:
+
+* **Dropped onto the board:** an ambient sound at the drop point.
+* **Dropped onto a playlist in the Playlists sidebar:** a sound in that playlist, named from the file name (without the extension, underscores and dashes as spaces). Repeat is off, the volume is Foundry's default.
+* **Dropped onto the empty part of the Playlists sidebar, or pasted while the Playlists tab is open:** a sound in a playlist, chosen by this rule: the playlist whose sound list is open (expanded), else the playlist that took the last sound (remembered per user), else the playlist *Pasted sounds*, which is created when needed (the name follows the language). Only playlists the user may change count.
+* **Pasted while the board is shown:** the setting *A pasted sound goes to* decides: an ambient sound (default) or a playlist by the rule above. A paste puts the ambient sound where the mouse is, or in the middle of the view when the mouse is elsewhere. Without a viewed scene a sound always goes to a playlist.
+
+An ambient sound gets a radius of six grid squares (the setting *Ambient sound radius in squares*, multiplied by the grid distance of the scene), repeat on, volume 0.5, walls considered and easing on. While you drag sound files, the drop indicator names the target (ambient sound or playlist sound).
+
+The file is uploaded into the folder `clipboard-images/audio` of your storage folder (players: `clipboard-images/players/audio`), under a name made from its content, so the same file is never stored twice, and keeps its own extension.
+
+Rights: uploading needs "Upload Files", otherwise the same message as for images appears. Creating an ambient sound needs the right to create ambient sounds on the scene (GMs), a sound in a playlist needs ownership of that playlist, a new playlist needs the right to create playlists. Without them the user gets a message and nothing is uploaded. Players need *Allow players to use SIPD* first. The ambient sound radius is a world setting, the other two sound settings belong to each user.
+
+Switch *Paste and drop sound files* off and sound files are ignored as before.
 
 ## Drop indicator
 
@@ -293,6 +313,7 @@ Every user can configure on the module settings page:
 * the module language: follow Foundry (including community translations), English or German
 * whether clipboard paste triggers the module
 * whether drag and drop triggers the module
+* whether sound files are pasted and dropped (default on), and where a pasted sound goes while the board is shown: an ambient sound or a playlist (default ambient sound)
 * whether the printed grid of a map is searched when it becomes a new scene
 * whether the import window asks what a token picture changes, whether token pictures are cut to a square, and which frame token pictures get
 * whether the drop target is shown while dragging
@@ -304,7 +325,7 @@ Every user can configure on the module settings page:
 * whether large images are shrunk before the upload, and to which size
 * whether uploads are saved as WebP, and in which quality
 
-World settings for the GM: player access, additional player targets and the storage folder.
+World settings for the GM: player access, additional player targets, the storage folder and the ambient sound radius in squares (default 6, from 1 to 100).
 
 The gear in the title bar of the import window closes it and opens these settings.
 
@@ -339,7 +360,8 @@ With the GM’s consent only the active GM’s browser counts, and it sends at m
 * how often a background is removed from a picture, and how often a frame is drawn into a token picture
 * how often an image becomes the picture of a map pin, a new outfit (also how often one is put on right away) and how often a shown picture is handled for Handout Lens
 * how often a replaced picture is put back, and how often *Upload as WebP* is ticked in the dialog while the setting is off
-* the settings *Dialog theme*, *Allow players to use SIPD*, *Save uploads as WebP*, *Show the drop target while dragging* and *Look for the grid on maps* (only the chosen option)
+* how often sound files are pasted and dropped (only the count, no names or files)
+* the settings *Dialog theme*, *Allow players to use SIPD*, *Save uploads as WebP*, *Show the drop target while dragging*, *Look for the grid on maps* and *Paste and drop sound files* (only the chosen option)
 * where errors occur in the module code: file, line, error type and whether the error arose in the module itself, in Foundry, in the game system or in another module, never the error message or the name of another module
 
 No names, chat messages, notes, dice results or other content of the world are sent.
@@ -350,9 +372,13 @@ No names, chat messages, notes, dice results or other content of the world are s
 
 `game.modules.get("sephrals-image-paste-drop").api.saveDebugFile()` saves the debug file (GM), see [Debug file](#debug-file).
 
+`game.modules.get("sephrals-image-paste-drop").api.importAudio(files, options)` places sound files (an array of `File` objects) like a paste: an ambient sound or playlist sounds as described in [Sound files](#sound-files). It returns `{target, count, playlist?}` or `null` when the user lacks the rights. `options.drop = {element, dropPoint}` works like a drop. It has no sample window, because sound files open no window of their own.
+
 `game.modules.get("sephrals-image-paste-drop").api.samples()` lists sample windows: the import dialogs (new scene with the grid from the file name, a found printed grid, no grid found, token and portrait pictures with background removal, square cut and frames, linked pictures, several pictures at once) and the hints, over pictures made up in memory. A sample uploads nothing, creates and changes nothing and saves no setting, Insert only says that it does nothing. Translators and testers use them to see every text without pasting a picture first.
 
 ## Where images are stored
+
+Sound files go into the subfolder `clipboard-images/audio` (players: `clipboard-images/players/audio`) without year and month, so a sound you use again is found in one place.
 
 Images are only saved when the chosen target needs a file. They go into your world folder under `sephrals-image-paste-drop/clipboard-images/`, sorted by year and month. Scene backgrounds and foregrounds, shared images and player uploads get subfolders of their own, and the *Upload directory* target puts the image into the folder you pick.
 

@@ -92,8 +92,8 @@ test.after(() => {
 
 test("registers all settings on init and event listeners on ready", async () => {
   await env.hooks.trigger("init");
-  // 29 module settings and the hidden consent and state settings of the usage library
-  assert.equal(env.state.registerCalls.length, 31);
+  // 33 module settings and the hidden consent and state settings of the usage library
+  assert.equal(env.state.registerCalls.length, 35);
   const indicator = env.state.registerCalls.find((entry) => entry.key === __test__.DROP_INDICATOR_SETTING);
   assert.equal(indicator.data.scope, "client");
   assert.equal(indicator.data.default, true);
@@ -864,7 +864,11 @@ test("GM clients prepare the player folders once a player target is enabled", as
     await __test__.ensurePlayerStorageDirectories();
     setSetting(__test__.ALLOW_PLAYER_TOOL_SETTING, true);
     await __test__.ensurePlayerStorageDirectories();
-    assert.equal(env.state.createDirectoryCalls.length, 0);
+    // Without allowed targets only the folder for pasted sounds is prepared
+    const audioTargets = env.state.createDirectoryCalls.map((entry) => entry.target);
+    assert.equal(audioTargets.includes(`${PLAYER_FOLDER}/audio`), true);
+    assert.equal(audioTargets.some((target) => target.endsWith("/shared")), false);
+    env.state.createDirectoryCalls = [];
 
     setSetting(__test__.PLAYER_ACTIONS_SETTING, new Set([__test__.ACTIONS.UPLOAD_DIRECTORY]));
     const playerActions = env.state.registerCalls.find((entry) => entry.key === __test__.PLAYER_ACTIONS_SETTING);

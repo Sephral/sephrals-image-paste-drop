@@ -80,6 +80,24 @@ import {
   toClientRect
 } from "./drop-context.js";
 import {DropIndicator} from "./drop-indicator.js";
+import {
+  AUDIO_SETTINGS,
+  AUDIO_TARGETS,
+  DEFAULT_RADIUS_SQUARES,
+  MAX_RADIUS_SQUARES,
+  MIN_RADIUS_SQUARES,
+  audioImportEnabled,
+  audioKind,
+  audioExtension,
+  audioMimeType,
+  chooseTarget,
+  configureAudio,
+  importAudio,
+  isPlaylistsTabActive,
+  mayBeAudio,
+  playlistAtElement,
+  splitAudioFiles
+} from "./audio-import.js";
 import {countFeature, registerUsage} from "./usage.mjs";
 import {registerDebugMenu, registerDebugProvider, saveDebugFile as saveSharedDebugFile} from "./debug-file.mjs";
 import {partnerHint, registerHubModule} from "./hub.mjs";
@@ -294,6 +312,9 @@ const QUICK_ARM_DURATION = 10000;
 let ARMED_QUICK_TARGET = null;
 // Players cannot create directories, so their uploads go into folders a GM client prepares.
 const PLAYER_UPLOAD_DIRECTORY = `${STORAGE_ROOT}/players`;
+// Sounds go into their own folder, for players too
+const AUDIO_UPLOAD_DIRECTORY = `${STORAGE_ROOT}/audio`;
+const PLAYER_AUDIO_DIRECTORY = `${PLAYER_UPLOAD_DIRECTORY}/audio`;
 const SHARED_UPLOAD_DIRECTORY = `${STORAGE_ROOT}/shared`;
 const MODULE_TRANSLATION_CACHE = new Map();
 let MODULE_TRANSLATION_LOAD = null;
@@ -452,6 +473,45 @@ Hooks.once("init", () => {
     hint: localize("SIPD.Settings.EnableDrop.Hint"),
     type: Boolean,
     default: true
+  });
+
+  game.settings.register(MODULE_ID, AUDIO_SETTINGS.ENABLED, {
+    scope: "client",
+    config: true,
+    name: localize("SIPD.Settings.AudioImport.Label"),
+    hint: localize("SIPD.Settings.AudioImport.Hint"),
+    type: Boolean,
+    default: true
+  });
+
+  game.settings.register(MODULE_ID, AUDIO_SETTINGS.RADIUS, {
+    scope: "world",
+    config: true,
+    name: localize("SIPD.Settings.AudioRadius.Label"),
+    hint: localize("SIPD.Settings.AudioRadius.Hint"),
+    type: Number,
+    range: {min: MIN_RADIUS_SQUARES, max: MAX_RADIUS_SQUARES, step: 1},
+    default: DEFAULT_RADIUS_SQUARES
+  });
+
+  game.settings.register(MODULE_ID, AUDIO_SETTINGS.PASTE_TARGET, {
+    scope: "client",
+    config: true,
+    name: localize("SIPD.Settings.AudioPasteTarget.Label"),
+    hint: localize("SIPD.Settings.AudioPasteTarget.Hint"),
+    type: String,
+    choices: {
+      [AUDIO_TARGETS.AMBIENT]: localize("SIPD.Settings.AudioPasteTarget.Ambient"),
+      [AUDIO_TARGETS.PLAYLIST]: localize("SIPD.Settings.AudioPasteTarget.Playlist")
+    },
+    default: AUDIO_TARGETS.AMBIENT
+  });
+
+  game.settings.register(MODULE_ID, AUDIO_SETTINGS.LAST_PLAYLIST, {
+    scope: "client",
+    config: false,
+    type: String,
+    default: ""
   });
 
   game.settings.register(MODULE_ID, AUTO_GRID_SETTING, {
@@ -717,8 +777,8 @@ Hooks.once("init", () => {
     features: ["imagePaste", "imageDrop", "batchImport", "sceneImage", "tileImage", "journalImage", "tokenImage", "showToPlayers",
       "contextImport", "itemImage", "dropIndicator", "gridFound", "gridNotFound", "gridMeasured", "gridKept", "gridChanged", "gridFitted", "hexScene",
       "imageRestored", "webpChosen", "backgroundRemoved", "frameAdded",
-      "notePicture", "outfitAdded", "outfitWorn", "lensShare"],
-    settings: [UI_THEME_SETTING, ALLOW_PLAYER_TOOL_SETTING, CONVERT_WEBP_SETTING, DROP_INDICATOR_SETTING, AUTO_GRID_SETTING]
+      "notePicture", "outfitAdded", "outfitWorn", "lensShare", "audioPaste", "audioDrop"],
+    settings: [UI_THEME_SETTING, ALLOW_PLAYER_TOOL_SETTING, CONVERT_WEBP_SETTING, DROP_INDICATOR_SETTING, AUTO_GRID_SETTING, AUDIO_SETTINGS.ENABLED]
   });
 
   registerQuickKeybindings();
@@ -781,8 +841,18 @@ Hooks.once("ready", () => {
     // One file for all of Sephral's modules, without a message id about their latest picture
     saveDebugFile: messageId => saveSharedDebugFile(messageId ?? null, {moduleId: MODULE_ID}),
     // The windows of the module over made-up pictures, nothing saved (translators, testing; see samples.mjs)
-    samples: () => sampleWindows(sampleInternals())
+    samples: () => sampleWindows(sampleInternals()),
+    // Sound files (File objects) as an ambient sound on the board or sounds in a playlist, like a paste or a drop
+    importAudio: (files, options={}) => importAudioFiles(Array.from(files ?? []), {paste: !options.drop, ...options})
   };
+  configureAudio({
+    moduleId: MODULE_ID,
+    localize,
+    enabled: () => Boolean(getRegisteredSettingValue(AUDIO_SETTINGS.ENABLED, true)),
+    getSetting: key => getRegisteredSettingValue(key, null),
+    setSetting: (key, value) => game.settings.set(MODULE_ID, key, value),
+    upload: (file, {directory=null}={}) => uploadAudioFile(file, {directory})
+  });
   migrateTokenFrameSetting();
   void ensurePlayerStorageDirectories();
   document.addEventListener("paste", onPaste, true);
@@ -827,6 +897,23 @@ async function onPaste(event) {
   if ( isEditableTarget(event.target) ) return;
   if ( !canCurrentUserUseTool() ) return;
 
+  // Sound files go to an ambient sound or a playlist, pictures and videos in the same paste keep their flow
+  if ( audioImportEnabled() ) {
+    const files = collectImageFiles(event.clipboardData, {audio: true});
+    if ( files.some(mayBeAudio) ) {
+      event.preventDefault();
+      event.stopPropagation();
+      const quickTarget = takeArmedQuickTarget();
+      try {
+        await importMixedFiles(files, {paste: true, quickTarget, clientPoint: LAST_POINTER});
+      } catch (error) {
+        console.error(`${MODULE_ID} | Paste handling failed`, error);
+        ui.notifications.error(localize("SIPD.Notification.Error", {message: error.message ?? String(error)}));
+      }
+      return;
+    }
+  }
+
   // Several images (or several image links, one per line) become a batch
   const clipboardImages = extractClipboardImages(event);
   const imageUrls = clipboardImages.length ? [] : extractClipboardImageUrls(event);
@@ -857,7 +944,7 @@ function acceptsDrag(event) {
   if ( !game.settings.get(MODULE_ID, ENABLE_DROP_SETTING) && !hasArmedQuickTarget() ) return false;
   if ( isEditableTarget(event.target) || isFoundryDropZone(event.target) ) return false;
   if ( !canCurrentUserUseTool() ) return false;
-  return hasTransferableImage(event.dataTransfer);
+  return hasTransferableImage(event.dataTransfer, {audio: audioImportEnabled()});
 }
 
 function onDragOver(event) {
@@ -881,7 +968,20 @@ async function onDrop(event) {
   if ( !acceptsDrag(event) ) return;
 
   // Dropped files can only be read during the event, so the batch is collected before anything awaits
-  const droppedFiles = extractDroppedImageFiles(event.dataTransfer);
+  const audioOn = audioImportEnabled();
+  const droppedFiles = collectImageFiles(event.dataTransfer, {audio: audioOn});
+  if ( audioOn && droppedFiles.some(mayBeAudio) ) {
+    event.preventDefault();
+    event.stopPropagation();
+    const quickTarget = takeArmedQuickTarget();
+    try {
+      await importMixedFiles(droppedFiles, {paste: false, quickTarget, dropPoint: getCanvasDropPoint(event), dropEvent: event});
+    } catch (error) {
+      console.error(`${MODULE_ID} | Drop handling failed`, error);
+      ui.notifications.error(localize("SIPD.Notification.Error", {message: error.message ?? String(error)}));
+    }
+    return;
+  }
   // Dropped text without a link (a text selection, Foundry's own drag data) is left to Foundry
   if ( !droppedFiles.length && !getDroppedUri(event.dataTransfer) ) return;
 
@@ -934,16 +1034,20 @@ function extractClipboardImages(event) {
 }
 
 // Image and video files of a clipboard or drop, from its items or else from its file list.
-function collectImageFiles(transfer) {
+// With audio, sound files count as well (by type, or by extension when the browser names no type).
+function collectImageFiles(transfer, {audio=false}={}) {
+  const wanted = file => isSupportedMediaType(file.type) || (audio && (audioKind(file) !== "other"));
   const files = [];
   for ( const item of Array.from(transfer?.items ?? []) ) {
     if ( item.kind !== "file" ) continue;
-    if ( !isSupportedMediaType(item.type) ) continue;
+    const typed = isSupportedMediaType(item.type) || (audio && baseMediaType(item.type).startsWith("audio/"));
+    // A file without a type is looked at by its name
+    if ( !typed && !(audio && (!item.type || (baseMediaType(item.type) === "application/octet-stream"))) ) continue;
     const file = item.getAsFile();
-    if ( file ) files.push(file);
+    if ( file && (typed || wanted(file)) ) files.push(file);
   }
   if ( files.length ) return files;
-  return Array.from(transfer?.files ?? []).filter(file => isSupportedMediaType(file.type));
+  return Array.from(transfer?.files ?? []).filter(wanted);
 }
 
 // "video/mp4; codecs=avc1" counts as video/mp4
@@ -989,14 +1093,14 @@ function parseImageUrl(text) {
   return MEDIA_URL_EXTENSIONS.includes(getFileExtension(url.pathname)) ? url.href : null;
 }
 
-function hasTransferableImage(dataTransfer) {
+function hasTransferableImage(dataTransfer, {audio=false}={}) {
   if ( !dataTransfer ) return false;
 
   const files = Array.from(dataTransfer.files ?? []);
-  if ( files.some(file => isSupportedMediaType(file.type)) ) return true;
+  if ( files.some(file => isSupportedMediaType(file.type) || (audio && (audioKind(file) !== "other"))) ) return true;
 
   const items = Array.from(dataTransfer.items ?? []);
-  if ( items.some(item => item.kind === "file" && isSupportedMediaType(item.type)) ) return true;
+  if ( items.some(item => item.kind === "file" && (isSupportedMediaType(item.type) || (audio && baseMediaType(item.type).startsWith("audio/")))) ) return true;
 
   const types = Array.from(dataTransfer.types ?? []);
   return types.includes("text/uri-list") || types.includes("text/html");
@@ -1461,7 +1565,8 @@ async function quickInsertFromClipboard(quickTarget, {context=null}={}) {
     return;
   }
   ARMED_QUICK_TARGET = null;
-  countFeature(MODULE_ID, "imagePaste");
+  // Sounds are counted by their own import
+  if ( !(audioImportEnabled() && sources.some(source => (typeof source !== "string") && mayBeAudio(source))) ) countFeature(MODULE_ID, "imagePaste");
   await importSources(sources, {quickTarget, context});
 }
 
@@ -1476,13 +1581,15 @@ async function readClipboardSources() {
   try {
     for ( const item of (await clipboard.read()) ?? [] ) {
       const types = Array.from(item.types ?? []);
-      const type = types.find(entry => isSupportedMediaType(entry));
+      const audioOn = audioImportEnabled();
+      const type = types.find(entry => isSupportedMediaType(entry) || (audioOn && baseMediaType(entry).startsWith("audio/")));
       const itemText = types.includes("text/plain") ? await (await item.getType("text/plain")).text() : "";
       // A file copied in the file manager comes with its name and an icon. The paste event gets the file itself.
       if ( type && isCopiedFileName(itemText) ) return [];
       if ( type ) {
         const blob = await item.getType(type);
-        files.push(new File([blob], `image.${extensionForMimeType(type)}`, {type, lastModified: Date.now()}));
+        const sound = baseMediaType(type).startsWith("audio/");
+        files.push(new File([blob], sound ? `sound.${audioExtension({type})}` : `image.${extensionForMimeType(type)}`, {type, lastModified: Date.now()}));
       }
       else if ( !text ) text = itemText;
     }
@@ -1501,14 +1608,55 @@ async function readClipboardSources() {
 function isCopiedFileName(text) {
   const value = String(text ?? "").trim();
   if ( !value || /[\r\n]/.test(value) || /^(https?|data):/i.test(value) ) return false;
-  return MEDIA_URL_EXTENSIONS.includes(getFileExtension(value.split(/[\\/]/).at(-1)));
+  const extension = getFileExtension(value.split(/[\\/]/).at(-1));
+  return MEDIA_URL_EXTENSIONS.includes(extension) || (audioImportEnabled() && (audioKind({name: value}) !== "other"));
 }
 
 // One image (a file or a link) or several of them
 async function importSources(sources, options={}) {
+  // Files that may be sounds are sorted first, the pictures among them go on as usual
+  if ( audioImportEnabled() && sources.every(source => typeof source !== "string") && sources.some(mayBeAudio) ) {
+    return importMixedFiles(sources, {paste: true, quickTarget: options.quickTarget, clientPoint: LAST_POINTER, context: options.context});
+  }
   if ( sources.length > 1 ) return importImageBatch(sources, options);
   const [source] = sources;
   return importImage(async () => (typeof source === "string") ? fetchDroppedImage(source) : source, options);
+}
+
+// Sound files go to audio-import.js, a WebM with a picture and every image stay with the picture flow
+async function importMixedFiles(files, {paste, quickTarget=null, clientPoint=null, dropPoint=null, dropEvent=null, context}={}) {
+  const {audio, rest} = await splitAudioFiles(files);
+  if ( audio.length ) {
+    await importAudioFiles(audio, {paste, clientPoint, drop: dropEvent ? {element: dropEvent.target, dropPoint} : null});
+  }
+  if ( !rest.length ) return;
+  countFeature(MODULE_ID, paste ? "imagePaste" : "imageDrop");
+  if ( rest.length > 1 ) return importImageBatch(rest, {quickTarget, dropPoint});
+  const [file] = rest;
+  const video = isVideoFile(file);
+  let target = context;
+  if ( target === undefined ) {
+    target = paste
+      ? getPointerContext({video})
+      : resolveContextAt({x: dropEvent.clientX, y: dropEvent.clientY, target: dropEvent.target}, {media: {video}});
+  }
+  return importImage(async () => file, {dropPoint, quickTarget, context: target});
+}
+
+// An ambient sound or playlist sounds from sound files. Counted when something was made.
+async function importAudioFiles(files, {paste=true, drop=null, clientPoint=null}={}) {
+  if ( !files.length ) return null;
+  if ( !canCurrentUserUseTool() ) return null;
+  const result = await importAudio(files, {drop, clientPoint: clientPoint ?? LAST_POINTER});
+  if ( result ) countFeature(MODULE_ID, drop || !paste ? "audioDrop" : "audioPaste");
+  return result;
+}
+
+// The sound goes into a folder of its own, under a clean file name with its own extension
+async function uploadAudioFile(file) {
+  const base = slugify(String(file.name ?? "").replace(/\.[^.]+$/, "")) || "sound";
+  const prepared = new File([file], `${base}.${audioExtension(file)}`, {type: audioMimeType(file), lastModified: Date.now()});
+  return uploadClipboardFile(prepared, {directory: game.user?.isGM ? AUDIO_UPLOAD_DIRECTORY : PLAYER_AUDIO_DIRECTORY});
 }
 
 function armQuickTarget(quickTarget) {
@@ -3274,7 +3422,8 @@ async function uploadClipboardFile(file, {directory=null, targetPath=null}={}) {
 
   const isGM = Boolean(game.user.isGM);
   const reusableTarget = targetPath?.fileName ? targetPath : null;
-  const fallbackDirectory = isGM ? normalizeUploadDirectory(directory) : PLAYER_UPLOAD_DIRECTORY;
+  const fallbackDirectory = isGM ? normalizeUploadDirectory(directory)
+    : ((directory === PLAYER_AUDIO_DIRECTORY) ? PLAYER_AUDIO_DIRECTORY : PLAYER_UPLOAD_DIRECTORY);
   const path = reusableTarget ? reusableTarget.directory : fallbackDirectory;
   const uploadFileName = reusableTarget?.fileName || await buildContentAddressedUploadFileName(file);
   const uploadFile = uploadFileName !== file.name
@@ -3325,11 +3474,14 @@ async function findExistingFilePath(filePicker, target, fileName) {
 
 async function ensurePlayerStorageDirectories() {
   if ( !game.user?.isGM || !game.settings.get(MODULE_ID, ALLOW_PLAYER_TOOL_SETTING) ) return;
-  if ( !getPlayerActionWhitelist().size ) return;
+  const audio = audioImportEnabled();
+  if ( !getPlayerActionWhitelist().size && !audio ) return;
 
   const filePicker = getFilePickerClass();
   try {
-    for ( const directory of [PLAYER_UPLOAD_DIRECTORY, SHARED_UPLOAD_DIRECTORY] ) {
+    const directories = getPlayerActionWhitelist().size ? [PLAYER_UPLOAD_DIRECTORY, SHARED_UPLOAD_DIRECTORY] : [];
+    if ( audio ) directories.push(PLAYER_AUDIO_DIRECTORY);
+    for ( const directory of directories ) {
       await ensureDirectoryExists(filePicker, getRootedStoragePath(directory));
     }
   } catch (error) {
@@ -3819,7 +3971,14 @@ function dropLabel(action, detail="") {
 // Feeds the indicator from a dragover SIPD takes. Only file and link drags show it.
 function updateDropIndicator(event) {
   if ( !getRegisteredSettingValue(DROP_INDICATOR_SETTING, true) ) return;
-  const info = readDragInfo(event.dataTransfer, {isSupportedType: isSupportedMediaType, isVideoType});
+  const audioOn = audioImportEnabled();
+  const isSupportedType = type => isSupportedMediaType(type) || (audioOn && baseMediaType(type).startsWith("audio/"));
+  const info = readDragInfo(event.dataTransfer, {isSupportedType, isVideoType});
+  // A drag of sound files only is described by where the sound would go
+  if ( audioOn && info.active && !info.link ) {
+    const files = Array.from(event.dataTransfer?.items ?? []).filter(item => item.kind === "file" && item.type);
+    info.audio = files.length > 0 && files.every(item => baseMediaType(item.type).startsWith("audio/"));
+  }
   if ( !info.active ) {
     DROP_INDICATOR?.hide();
     return;
@@ -3837,6 +3996,18 @@ function describeDrop({x, y, target, shiftKey=false, info={}}) {
   const armed = hasArmedQuickTarget() ? ARMED_QUICK_TARGET.target : null;
   const video = Boolean(info.video);
   const dialogHint = localize(armed ? "SIPD.Drop.NoDialog" : "SIPD.Drop.DialogHint");
+
+  if ( info.audio ) {
+    const where = chooseTarget({
+      onBoard: Boolean(canvas?.ready && (target === canvas.app?.view)),
+      onPlaylists: playlistAtElement(target).onPlaylists,
+      playlistsActive: isPlaylistsTabActive(),
+      pasteTarget: getRegisteredSettingValue(AUDIO_SETTINGS.PASTE_TARGET, AUDIO_TARGETS.AMBIENT),
+      sceneReady: hasCanvasScene()
+    });
+    const ambient = where === AUDIO_TARGETS.AMBIENT;
+    return {theme, label: {icon: "fa-music", title: localize(ambient ? "SIPD.Drop.Target.AmbientSound" : "SIPD.Drop.Target.Playlist"), detail: ""}};
+  }
 
   // Several files get the batch dialog, which has targets of its own
   if ( info.files > 1 ) {
@@ -4871,6 +5042,12 @@ async function checkIntegrations() {
     && (typeof foundry.applications?.instances?.get === "function"), "DropTargets");
   check(game.i18n.has("SIPD.Dialog.Title"), "Texts");
   check(checkGridGeometry(), "GridFit");
+  // Pasted and dropped sounds create ambient sounds and playlist sounds with these fields
+  const ambientFields = CONFIG.AmbientSound?.documentClass?.schema?.fields ?? {};
+  const soundFields = CONFIG.PlaylistSound?.documentClass?.schema?.fields ?? {};
+  check(["path", "radius", "repeat", "volume", "walls", "easing"].every(name => name in ambientFields)
+    && ["name", "path", "repeat", "volume"].every(name => name in soundFields)
+    && Boolean(CONFIG.Playlist?.documentClass) && Boolean(globalThis.ui?.playlists), "Audio");
 
   if ( game.settings.get(MODULE_ID, CONVERT_WEBP_SETTING) ) {
     const canvas = document.createElement("canvas");
