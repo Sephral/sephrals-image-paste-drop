@@ -141,6 +141,7 @@ function describeGrid({source, family, counts}, text) {
     detected: text.fromName,
     found: text.found,
     measured: text.measured,
+    size: text.fromSize,
     searching: text.searching,
     none: text.none,
     unreadable: text.unreadable,

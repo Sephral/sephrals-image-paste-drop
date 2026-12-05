@@ -965,9 +965,55 @@
   line-height: 1.2;
 }
 
+.sipd-grid-button {
+  border: 1px solid color-mix(in srgb, var(--sipd-ink) 30%, transparent);
+  background: var(--sipd-paper);
+  color: var(--sipd-ink);
+}
+
+.sipd-grid-button:hover:not(:disabled),
+.sipd-grid-button:focus-visible {
+  border-color: var(--sipd-accent);
+  background: var(--sipd-accent-soft);
+}
+
 .sipd-grid-button[aria-pressed="true"] {
   border-color: var(--sipd-accent);
+  background: var(--sipd-accent-soft);
   color: var(--sipd-accent);
+}
+
+/* Cell sizes that fit the image size, a row of choices that wraps */
+.sipd-grid-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.4rem;
+}
+
+.sipd-grid-sizes[hidden] {
+  display: none;
+}
+
+.sipd-size-chip {
+  min-height: 1.6rem;
+  padding: 0 0.6rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.sipd-size-chip[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px var(--sipd-accent);
+}
+
+/* A size that fits one side only: dashed, explained by the line under the choices */
+.sipd-size-chip[data-fit="partial"] {
+  border-style: dashed;
+}
+
+.sipd-size-legend {
+  flex: 1 1 100%;
+  font-size: 0.68rem;
+  opacity: 0.8;
 }
 
 .sipd-grid-tools.is-missing .sipd-grid-button[data-grid-measure] {

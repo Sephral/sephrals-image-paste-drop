@@ -31,7 +31,11 @@ export function scenePictureSpec(kind) {
     name: { width: 1400, height: 1000, grid: null, file: "Old mill 20x14.jpg" },
     square: { width: 1400, height: 1000, grid: { type: "square", size: 70 }, file: "Old mill.jpg" },
     hex: { width: 1400, height: 1000, grid: { type: "hex", size: 80 }, file: "Marsh.jpg" },
-    none: { width: 1400, height: 1000, grid: null, file: "Cave.jpg" }
+    none: { width: 1400, height: 1000, grid: null, file: "Cave.jpg" },
+    // No printed grid, the size alone fits several cell sizes (100, 50, 200 and more)
+    sizes: { width: 2800, height: 2000, grid: null, file: "Harbor.jpg" },
+    // No printed grid, only 70 px fits both sides of the image
+    winner: { width: 1260, height: 840, grid: null, file: "Crypt.jpg" }
   };
   const spec = specs[kind] ?? specs.square;
   return { ...spec, kind };
@@ -68,9 +72,9 @@ export function sampleContext(kind, { actions, kinds }) {
 
 /** The ids of the entries, in the order of the list. */
 export const SAMPLE_IDS = Object.freeze([
-  "scene-name", "scene-found", "scene-hex", "scene-measure", "scene-video", "linked-ask", "linked-dialog",
+  "scene-name", "scene-found", "scene-hex", "scene-measure", "scene-sizes", "scene-size-winner", "scene-video", "linked-ask", "linked-dialog",
   "token-plain", "token-transparent", "token-busy", "portrait", "tile", "note", "item", "journal",
-  "batch", "drop-labels", "drop-tip", "undo"
+  "batch", "drop-labels", "drop-tip", "undo", "tips"
 ]);
 
 /* -------------------------------------------- */
@@ -298,6 +302,8 @@ export function sampleWindows(inner) {
   scene("scene-found", t("SceneFound"), "square", { optimize: { maxSize: 4096, webp: false, quality: 85 } });
   scene("scene-hex", t("SceneHex"), "hex", { optimize: { maxSize: 4096, webp: true, quality: 85 } });
   scene("scene-measure", t("SceneMeasure"), "none");
+  scene("scene-sizes", t("SceneSizes"), "sizes");
+  scene("scene-size-winner", t("SceneSizeWinner"), "winner");
   add("scene-video", groups.scene, t("SceneVideo"), async () => {
     const file = await sampleVideo();
     if (!file) return inner.openImport(await scenePicture("none"), { key: "scene-video" });
@@ -399,6 +405,10 @@ export function sampleWindows(inner) {
         <p>${e(inner.localize("SIPD.Undo.Nothing"))}</p>`;
       return box;
     }
+  }));
+
+  add("tips", groups.more, t("Tips"), () => openSampleHtml({
+    moduleId: MODULE_ID, id: "tips", title: t("Tips"), width: 560, body: inner.tipListHtml()
   }));
 
   return entries;

@@ -14,7 +14,7 @@
 /* -------------------------------------------- */
 
 /** Version of this file. Raise it with every change; the newest copy in a world runs for all modules. */
-export const LIB_VERSION = 6;
+export const LIB_VERSION = 7;
 
 /** Version of the ping format ("v"). Raise it only for breaking changes; the server keeps a parser per version. */
 export const FORMAT_VERSION = 1;
@@ -232,7 +232,7 @@ function registerSettings(id) {
     const on = registry().libraries.filter(lib => lib?.active);
     if ( !on.length ) return;
     const newest = on.reduce((best, lib) => ((lib.version ?? 0) > (best.version ?? 0) ? lib : best));
-    const label = key => newest.text?.(key) ?? text(key);
+    const label = key => newest.text?.(key, id) ?? text(key, id);
     const Menu = class extends foundry.applications.api.ApplicationV2 {
       async render() {
         quiet(() => registry().active?.openPanel(registry()));
@@ -544,7 +544,7 @@ function decorateSettings(reg, html) {
     group.dataset.sephralUsage = id;
     const label = document.createElement("label");
     label.htmlFor = `sephral-usage-${id}`;
-    label.textContent = text("toggleName");
+    label.textContent = text("toggleName", id);
     const fields = document.createElement("div");
     fields.className = "form-fields";
     const input = document.createElement("input");
@@ -558,7 +558,7 @@ function decorateSettings(reg, html) {
     fields.append(input);
     const hint = document.createElement("p");
     hint.className = "hint";
-    hint.textContent = reason ? text(`optout_${reason}`) : text("toggleHint");
+    hint.textContent = reason ? text(`optout_${reason}`, id) : text("toggleHint", id);
     group.append(label, fields, hint);
     menu.before(group);
     inputs.push(input);
@@ -1151,8 +1151,22 @@ const TEXT = {
   }
 };
 
-function text(key) {
-  const lang = String(globalThis.game?.i18n?.lang ?? "en").startsWith("de") ? "de" : "en";
+/**
+ * A text of the library in the module's own interface language when the user fixed one in its client setting
+ * uiLanguage or language ("de" or "en"), else in the language of Foundry, so the settings of a module read in one language.
+ * @param {string} key
+ * @param {string} [moduleId]
+ */
+function text(key, moduleId) {
+  const own = moduleId ? safe(() => {
+    for ( const setting of ["uiLanguage", "language"] ) {
+      if ( !game.settings.settings.has(`${moduleId}.${setting}`) ) continue;
+      const value = game.settings.get(moduleId, setting);
+      if ( (value === "de") || (value === "en") ) return value;
+    }
+    return null;
+  }) : null;
+  const lang = own ?? (String(globalThis.game?.i18n?.lang ?? "en").startsWith("de") ? "de" : "en");
   return TEXT[lang][key] ?? TEXT.en[key] ?? key;
 }
 

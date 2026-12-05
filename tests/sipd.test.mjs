@@ -92,8 +92,8 @@ test.after(() => {
 
 test("registers all settings on init and event listeners on ready", async () => {
   await env.hooks.trigger("init");
-  // 33 module settings and the hidden consent and state settings of the usage library
-  assert.equal(env.state.registerCalls.length, 35);
+  // 33 module settings, the tips setting and the hidden consent and state settings of the usage library
+  assert.equal(env.state.registerCalls.length, 36);
   const indicator = env.state.registerCalls.find((entry) => entry.key === __test__.DROP_INDICATOR_SETTING);
   assert.equal(indicator.data.scope, "client");
   assert.equal(indicator.data.default, true);
@@ -2183,7 +2183,7 @@ test("the grid fields start with the file name's grid and fill each other in", (
     assert.match(markup, /name="gridSource" value="detected"/);
     assert.match(markup, /<option value="1" selected>SCENE\.GridSquare<\/option>/);
     assert.match(markup, /30 x 20 squares\. From the file name\./);
-    assert.match(__test__.gridFieldsMarkup({ width: 1000, height: 800 }), /value="default">[\s\S]*10 x 8 squares\. Default size\./);
+    assert.match(__test__.gridFieldsMarkup({ width: 1000, height: 800, sizes: [] }), /value="default">[\s\S]*10 x 8 squares\. Default size\./);
     assert.equal(__test__.getGridTypeChoices().length, 6);
 
     // The system's grid type is preselected
@@ -2221,6 +2221,37 @@ test("the grid fields start with the file name's grid and fill each other in", (
     __test__.bindGridFields({ elements: {} });
   } finally {
     for ( const key of ["SIPD.Dialog.GridSquares", "SIPD.Dialog.GridDetected", "SIPD.Dialog.GridDefault"] ) env.state.localizations.delete(key);
+  }
+});
+
+test("the grid fields offer the cell sizes that fit the image size", () => {
+  env.state.localizations.set("SIPD.Grid.SizeChoice", "{size} px, {columns} x {rows} squares");
+  try {
+    const markup = __test__.gridFieldsMarkup({ width: 2800, height: 2000 });
+    assert.match(markup, /data-grid-sizes/);
+    assert.match(markup, /data-grid-size="100" data-fit="full" aria-pressed="false">100 px, 28 x 20 squares</);
+    // Sizes that fit one side only say so in a tooltip, and none is preselected without a clear winner
+    assert.match(markup, /data-grid-size="140" data-fit="partial"[^>]*title="SIPD.Grid.SizePartial"/);
+    assert.doesNotMatch(markup, /data-winner/);
+    // One common size fitting both sides is the winner
+    assert.match(__test__.gridFieldsMarkup({ width: 1260, height: 840 }), /data-grid-size="70" data-fit="full" data-winner/);
+    // A grid from the file name, a screenshot size and a map no size fits get no choices
+    assert.doesNotMatch(__test__.gridFieldsMarkup({ width: 2800, height: 2000, grid: { size: 140 } }), /data-grid-sizes/);
+    assert.doesNotMatch(__test__.gridFieldsMarkup({ width: 1920, height: 1080 }), /data-grid-sizes/);
+    assert.doesNotMatch(__test__.gridFieldsMarkup({ width: 1013, height: 1011 }), /data-grid-sizes/);
+    // The calm line replaces the alarming one, and the count of Foundry's default size stays away
+    const hint = __test__.gridHintText({ width: 2800, height: 2000, size: 100, type: 1, source: "none", sizes: true });
+    assert.equal(hint, "SIPD.Grid.NotFoundChoose");
+    assert.match(__test__.gridHintText({ width: 2800, height: 2000, size: 100, type: 1, source: "size", sizes: true }), /SIPD.Grid.FromSize$/);
+    assert.match(__test__.gridHintText({ width: 1013, height: 1011, size: 100, type: 1, source: "none", sizes: false }), /SIPD.Grid.NotFound$/);
+    // The printed grid search only runs for maps
+    globalThis.createImageBitmap = async () => ({ close() {} });
+    setSetting("autoGrid", true);
+    assert.equal(__test__.createGridTools({}, { width: 1920, height: 1080 }, { count: false })?.auto, false);
+    assert.equal(__test__.createGridTools({}, { width: 2800, height: 2000 }, { count: false })?.auto, true);
+  } finally {
+    delete globalThis.createImageBitmap;
+    env.state.localizations.delete("SIPD.Grid.SizeChoice");
   }
 });
 

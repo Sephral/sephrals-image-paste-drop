@@ -47,6 +47,7 @@ import {
 } from "./scene-grid.js";
 import {findGrid, fitGridAt} from "./grid-fit.js";
 import {bindMeasure, describeGrid, drawGridOverlay, guessCellCount, isGridSource} from "./grid-tools.js";
+import {clearWinner, gridSizeCandidates, looksLikeMap} from "./grid-sizes.js";
 import {sha256Hex} from "./sha256.js";
 import {openSampleDialog, sampleWindows} from "./sample-windows.js";
 import {createUndoJournal, describeChange} from "./undo-journal.js";
@@ -101,6 +102,7 @@ import {
 import {countFeature, registerUsage} from "./usage.mjs";
 import {registerDebugMenu, registerDebugProvider, saveDebugFile as saveSharedDebugFile} from "./debug-file.mjs";
 import {partnerHint, registerHubModule} from "./hub.mjs";
+import {registerTips, renderTip, tipListHtml, tipUsed} from "./tips.mjs";
 import {
   LENS_ID,
   WARDROBE_ID,
@@ -117,6 +119,16 @@ const STORAGE_ROOT = "clipboard-images";
 const ENABLE_PASTE_SETTING = "enablePasteImport";
 const ENABLE_DROP_SETTING = "enableDropImport";
 const AUTO_GRID_SETTING = "autoGrid";
+
+// "Did you know?" tips of the import dialog (tips.mjs), each tied to the usage counter of its feature
+const IMPORT_TIPS = [
+  {key: "gridFromSize", text: "SIPD.Tips.gridFromSize", highlight: "[data-grid-sizes]"},
+  {key: "gridMeasured", text: "SIPD.Tips.gridMeasured", highlight: "[data-grid-measure]"},
+  {key: "backgroundRemoved", text: "SIPD.Tips.backgroundRemoved", highlight: "[data-option-row='removeBackground']"},
+  {key: "frameAdded", text: "SIPD.Tips.frameAdded", highlight: "[data-option-row='frame']"},
+  {key: "webpChosen", text: "SIPD.Tips.webpChosen", highlight: "[data-option-row='webp']"},
+  {key: "imageRestored", text: "SIPD.Tips.imageRestored"}
+];
 const ASK_TOKEN_SCOPE_SETTING = "askTokenScope";
 const LAST_TOKEN_SCOPE_SETTING = "lastTokenScope";
 const SQUARE_TOKEN_CROP_SETTING = "squareTokenCrop";
@@ -440,6 +452,7 @@ function resetModuleTranslations() {
 
 Hooks.once("init", () => {
   registerHubModule({moduleId: MODULE_ID, tested: TESTED_VERSIONS});
+  registerTips(MODULE_ID, IMPORT_TIPS);
   game.settings.register(MODULE_ID, UI_LANGUAGE_SETTING, {
     scope: "client",
     config: true,
@@ -775,7 +788,7 @@ Hooks.once("init", () => {
 
   registerUsage(MODULE_ID, {
     features: ["imagePaste", "imageDrop", "batchImport", "sceneImage", "tileImage", "journalImage", "tokenImage", "showToPlayers",
-      "contextImport", "itemImage", "dropIndicator", "gridFound", "gridNotFound", "gridMeasured", "gridKept", "gridChanged", "gridFitted", "hexScene",
+      "contextImport", "itemImage", "dropIndicator", "gridFound", "gridNotFound", "gridFromSize", "gridMeasured", "gridKept", "gridChanged", "gridFitted", "hexScene",
       "imageRestored", "webpChosen", "backgroundRemoved", "frameAdded",
       "notePicture", "outfitAdded", "outfitWorn", "lensShare", "audioPaste", "audioDrop"],
     settings: [UI_THEME_SETTING, ALLOW_PLAYER_TOOL_SETTING, CONVERT_WEBP_SETTING, DROP_INDICATOR_SETTING, AUTO_GRID_SETTING, AUDIO_SETTINGS.ENABLED]
@@ -1284,6 +1297,11 @@ async function handleImportedImage(file, {dropPoint=null, quickTarget=null, cont
     if ( gridTools?.auto && quickTarget && (getQuickAction(quickTarget, {video, context}) === ACTIONS.SCENE_BACKGROUND) ) {
       grid = (await gridTools.search())?.grid ?? null;
     }
+    // Neither the name nor the picture names a grid: a size that clearly fits the image size is taken
+    if ( !grid && !video && quickTarget && (getQuickAction(quickTarget, {video, context}) === ACTIONS.SCENE_BACKGROUND) ) {
+      const winner = clearWinner(gridSizeCandidates(dimensions.width, dimensions.height));
+      if ( winner ) grid = {size: winner.size, columns: winner.columns, source: "size"};
+    }
     const decision = await resolveImportDecision({
       quickTarget,
       context,
@@ -1337,6 +1355,7 @@ async function handleImportedImage(file, {dropPoint=null, quickTarget=null, cont
     const layout = fitSceneToGrid(decision.grid, dimensions, upload);
     const sceneWithGrid = (decision.action === ACTIONS.SCENE_BACKGROUND) && Boolean(decision.grid);
     const gridKept = sceneWithGrid && (decision.gridSource === "found");
+    const gridFromSize = sceneWithGrid && (decision.gridSource === "size");
     // A grid was found, but the scene gets another one: typed, measured or another type
     const gridChanged = sceneWithGrid && Boolean(decision.gridFoundBefore) && (decision.gridSource !== "found");
     await executeAction({
@@ -1350,11 +1369,22 @@ async function handleImportedImage(file, {dropPoint=null, quickTarget=null, cont
       dropPoint,
       context
     });
-    if ( pixels?.backgroundRemoved ) countFeature(MODULE_ID, "backgroundRemoved");
-    if ( pixels?.frameAdded ) countFeature(MODULE_ID, "frameAdded");
+    if ( pixels?.backgroundRemoved ) {
+      countFeature(MODULE_ID, "backgroundRemoved");
+      tipUsed(MODULE_ID, "backgroundRemoved");
+    }
+    if ( pixels?.frameAdded ) {
+      countFeature(MODULE_ID, "frameAdded");
+      tipUsed(MODULE_ID, "frameAdded");
+    }
     if ( gridKept ) countFeature(MODULE_ID, "gridKept");
+    if ( gridFromSize ) {
+      countFeature(MODULE_ID, "gridFromSize");
+      tipUsed(MODULE_ID, "gridFromSize");
+    }
     if ( gridChanged ) countFeature(MODULE_ID, "gridChanged");
     if ( decision.webp && needsUpload && !getImageOptimizationOptions().webp ) countFeature(MODULE_ID, "webpChosen");
+    if ( decision.webp && needsUpload ) tipUsed(MODULE_ID, "webpChosen");
   } finally {
     if ( releaseObjectUrl ) URL.revokeObjectURL(objectUrl);
   }
@@ -1495,6 +1525,8 @@ function askForTokenScope() {
 // The grid choice of a grid from the file name or from the picture
 function gridChoiceFromSource(grid) {
   if ( grid.source === "found" ) return {type: grid.type, size: grid.size, exact: grid.exact, anchor: grid.anchor};
+  // A size taken from the image size belongs to a square map
+  if ( grid.source === "size" ) return {type: getGridTypes().SQUARE, size: grid.size, columns: grid.columns};
   return {type: getDefaultGridType(), size: grid.size, columns: grid.columns};
 }
 
@@ -1518,7 +1550,7 @@ function buildQuickDecision(quickTarget, {remoteUrl=false, video=false, grid=nul
     chatMode: CHAT_MODES.CURRENT,
     optimize: true,
     grid: grid ? gridChoiceFromSource(grid) : null,
-    gridSource: grid?.source === "found" ? "found" : null
+    gridSource: ["found", "size"].includes(grid?.source) ? grid.source : null
   }, {remoteUrl, video, context});
 }
 
@@ -1777,6 +1809,11 @@ async function handleImportedBatch(files, {dropPoint=null, quickTarget=null}={})
         const tools = createGridTools(item.file, {width: item.width, height: item.height});
         const found = tools?.auto ? await tools.search() : null;
         if ( found?.found ) grid = {type: found.grid.type, size: found.grid.size, exact: found.grid.exact, anchor: found.grid.anchor};
+      }
+      // No grid in the name, none printed: a size that clearly fits the image size
+      if ( sceneGrids && !grid && !item.video ) {
+        const winner = clearWinner(gridSizeCandidates(item.width, item.height));
+        if ( winner ) grid = {type: getGridTypes().SQUARE, size: winner.size, columns: winner.columns};
       }
       const layout = fitSceneToGrid(grid, item, upload);
       results.push({
@@ -2650,7 +2687,7 @@ function readOptimizeCheckbox(form) {
 // The size and the squares across fill each other in. The field typed in last leads, squares are more exact than
 // the rounded size. Hidden fields carry what a search or a measurement found: the exact size of a cell and the position
 // of the printed grid (a corner of a square, the center of a hexagon) in pixels of the original image.
-function gridFieldsMarkup({width, height, grid=null, tools=false}) {
+function gridFieldsMarkup({width, height, grid=null, tools=false, sizes=null}) {
   const found = grid?.source === "found";
   const type = found ? grid.type : getDefaultGridType();
   const size = grid?.size ?? DEFAULT_GRID_SIZE;
@@ -2662,6 +2699,15 @@ function gridFieldsMarkup({width, height, grid=null, tools=false}) {
   }).join("");
   const pixelsLabel = localize("SIPD.Dialog.GridPixels");
   const columnsLabel = localize("SIPD.Dialog.GridColumns");
+  // Cell sizes that fit the image size, offered where the file name names no grid
+  const choices = grid ? [] : (sizes ?? gridSizeCandidates(width, height));
+  const winner = clearWinner(choices);
+  const sizesMarkup = choices.length ? `
+                <div class="sipd-grid-sizes" data-grid-sizes role="group" aria-label="${escapeHtml(localize("SIPD.Grid.SizesLabel"))}" hidden>${choices.map(choice => {
+    const label = localize("SIPD.Grid.SizeChoice", {size: choice.size, columns: formatNumber(choice.columns), rows: formatNumber(choice.rows)});
+    const title = choice.fit === "partial" ? ` title="${escapeHtml(localize("SIPD.Grid.SizePartial"))}"` : "";
+    return `<button type="button" class="sipd-grid-button sipd-size-chip" data-grid-size="${choice.size}" data-fit="${choice.fit}"${winner === choice ? " data-winner" : ""} aria-pressed="false"${title}>${escapeHtml(label)}</button>`;
+  }).join("")}${choices.some(choice => choice.fit === "partial") ? `<small class="sipd-size-legend">${escapeHtml(localize("SIPD.Grid.SizePartialLegend"))}</small>` : ""}</div>` : "";
   const toolsMarkup = tools ? `
                 <div class="sipd-grid-tools" data-grid-tools>
                   <button type="button" class="sipd-grid-button" data-grid-find>${escapeHtml(localize("SIPD.Grid.Find"))}</button>
@@ -2693,28 +2739,31 @@ function gridFieldsMarkup({width, height, grid=null, tools=false}) {
                 <input type="hidden" name="gridExact" value="${found ? grid.exact : ""}">
                 <input type="hidden" name="gridAnchorX" value="${found ? (grid.anchor?.x ?? "") : ""}">
                 <input type="hidden" name="gridAnchorY" value="${found ? (grid.anchor?.y ?? "") : ""}">
-                <small class="sipd-field-hint" data-grid-hint>${escapeHtml(gridHintText({width, height, size, type, source}))}</small>
+                <small class="sipd-field-hint" data-grid-hint>${escapeHtml(gridHintText({width, height, size, type, source, sizes: choices.length > 0}))}</small>${sizesMarkup}
               </div>
             </div>`;
 }
 
 // "30 x 20 squares" for a square grid, "30 x 17 hexagons" for hexagons, and where the grid comes from. A size below
 // Foundry's minimum is raised to it. A notice names something that happened after the grid fields were filled.
-function gridHintText({width, height, size, type, source, notice=null}) {
+function gridHintText({width, height, size, type, source, notice=null, sizes=false}) {
   if ( (Number(size) > 0) && (Number(size) < GRID_MIN_SIZE) ) return localize("SIPD.Dialog.GridMinimum", {min: GRID_MIN_SIZE});
   const family = gridFamily(type, getGridTypes());
-  const counts = (family && (Number(size) >= GRID_MIN_SIZE) && (source !== "searching")) ? countCells(width, height, size, type, getGridTypes()) : null;
+  // After a search that found nothing, or with size choices below, the count of Foundry's default size would only confuse
+  const chooses = ["none", "unreadable"].includes(source) || (sizes && (source === "default"));
+  const counts = (family && !chooses && (Number(size) >= GRID_MIN_SIZE) && (source !== "searching")) ? countCells(width, height, size, type, getGridTypes()) : null;
   const text = {
     squares: ({columns, rows}) => localize("SIPD.Dialog.GridSquares", {columns: formatNumber(columns), rows: formatNumber(rows)}),
     hexagons: ({columns, rows}) => localize("SIPD.Dialog.GridHexagons", {columns: formatNumber(columns), rows: formatNumber(rows)}),
     fromName: localize("SIPD.Dialog.GridDetected"),
     found: localize("SIPD.Grid.Found"),
     measured: localize("SIPD.Grid.Measured"),
+    fromSize: localize("SIPD.Grid.FromSize"),
     searching: localize("SIPD.Grid.Searching"),
-    none: localize("SIPD.Grid.NotFound"),
-    unreadable: localize("SIPD.Grid.Unreadable"),
+    none: localize(sizes ? "SIPD.Grid.NotFoundChoose" : "SIPD.Grid.NotFound"),
+    unreadable: localize(sizes ? "SIPD.Grid.NotFoundChoose" : "SIPD.Grid.Unreadable"),
     measureHint: localize("SIPD.Grid.MeasureHint"),
-    fallback: localize("SIPD.Dialog.GridDefault")
+    fallback: localize(sizes ? "SIPD.Grid.ChooseSize" : "SIPD.Dialog.GridDefault")
   };
   const line = describeGrid({source, family, counts}, text);
   const extra = notice ? (text[notice] ?? "") : "";
@@ -2758,6 +2807,9 @@ function createGridTools(file, dimensions, {count=true}={}) {
   } catch (_error) {
     auto = true;
   }
+  // The automatic search is for pictures that look like battle maps. Screenshots, icons and strips are left alone,
+  // the Find grid button still searches them.
+  auto = auto && looksLikeMap(dimensions?.width, dimensions?.height);
   const run = async () => {
     let result;
     try {
@@ -2793,6 +2845,9 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
   const squaresField = form.querySelector("[data-grid-squares]");
   const hint = form.querySelector("[data-grid-hint]");
   const overlay = form.querySelector?.("[data-grid-overlay]");
+  const sizesRow = form.querySelector?.("[data-grid-sizes]");
+  const sizeButtons = [...(form.querySelectorAll?.("[data-grid-size]") ?? [])];
+  const winnerButton = sizeButtons.find(button => button.hasAttribute("data-winner")) ?? null;
   const types = getGridTypes();
   const NO_GRID = ["default", "searching", "none", "unreadable"];
   let notice = null;
@@ -2818,7 +2873,12 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
     const square = Number(gridType.value) === types.SQUARE;
     if ( squaresField ) squaresField.hidden = !square;
     if ( hint ) {
-      hint.textContent = gridHintText({width, height, size: exactSize(), type: gridType.value, source: gridSource.value, notice});
+      hint.textContent = gridHintText({width, height, size: exactSize(), type: gridType.value, source: gridSource.value, notice, sizes: sizeButtons.length > 0});
+    }
+    // The size choices go away while a printed grid is searched and when one was found or measured
+    if ( sizesRow ) sizesRow.hidden = ["searching", "found", "measured", "detected"].includes(gridSource.value);
+    for ( const button of sizeButtons ) {
+      button.setAttribute("aria-pressed", String((gridSource.value === "size") && (Number(gridSize.value) === Number(button.dataset.gridSize))));
     }
     redrawOverlay();
   };
@@ -2873,6 +2933,20 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
     family = gridFamily(grid.type, types);
     refresh();
   };
+  // A size from the choices under the grid fields: a square grid of that size, shown on the preview at once
+  const applySize = size => {
+    apply({type: types.SQUARE, size, exact: size}, "size");
+  };
+  for ( const button of sizeButtons ) {
+    const size = Number(button.dataset.gridSize);
+    button.addEventListener("click", () => applySize(size));
+    // Hovering or focusing a choice shows its grid on the preview, leaving brings the current grid back
+    const preview = () => {
+      if ( overlay && previewImage ) drawGridOverlay(overlay, previewImage, {type: types.SQUARE, exact: size, anchor: null}, {width, height}, types);
+    };
+    for ( const name of ["pointerenter", "focus"] ) button.addEventListener(name, preview);
+    for ( const name of ["pointerleave", "blur"] ) button.addEventListener(name, () => redrawOverlay());
+  }
   // A search that finds nothing keeps what was typed in. Only the default turns into the "none" note.
   const toolsRow = form.querySelector?.("[data-grid-tools]");
   const reportMissing = reason => {
@@ -2881,6 +2955,8 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
     toolsRow?.classList?.add("is-missing");
     if ( NO_GRID.includes(gridSource.value) ) gridSource.value = status;
     else notice = status;
+    // One size that clearly fits the image: it is the grid, and the hint says where it comes from
+    if ( winnerButton && NO_GRID.includes(gridSource.value) ) applySize(Number(winnerButton.dataset.gridSize));
     refresh();
   };
   const search = async ({force=false}={}) => {
@@ -2945,7 +3021,10 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
     if ( fitted?.found && (gridFamily(fitted.grid.type, types) === gridFamily(type, types)) ) result = {...fitted.grid, type: fitted.grid.type};
     toolsRow?.classList?.remove("is-missing");
     apply(result, "measured");
-    if ( !form.closest?.(".sephral-sample") ) countFeature(MODULE_ID, "gridMeasured");
+    if ( !form.closest?.(".sephral-sample") ) {
+      countFeature(MODULE_ID, "gridMeasured");
+      tipUsed(MODULE_ID, "gridMeasured");
+    }
   });
   if ( previewImage ) {
     previewImage.addEventListener?.("load", redrawOverlay);
@@ -2964,6 +3043,11 @@ function bindGridFields(form, {width, height, gridTools=null, previewImage=null}
   };
   actionField?.addEventListener?.("change", searchForScene);
   searchForScene();
+  // Without a search (setting off) a size that clearly fits the image is taken right away
+  if ( winnerButton && !gridTools?.auto && (gridSource.value === "default") ) {
+    applySize(Number(winnerButton.dataset.gridSize));
+    refresh();
+  }
 }
 
 // No recipient checked means everyone
@@ -3216,7 +3300,7 @@ function configureDialogForm(dialog, theme=getUITheme(), previewUrl=null, {width
   updateFields();
   // Foundry's dialog markup drops canvas elements, so the overlay for the grid over the preview is added here
   const stage = form.querySelector(".sipd-preview-stage");
-  if ( stage && gridTools && !stage.querySelector("[data-grid-overlay]") ) {
+  if ( stage && (gridTools || form.querySelector("[data-grid-sizes]")) && !stage.querySelector("[data-grid-overlay]") ) {
     const overlay = document.createElement("canvas");
     overlay.className = "sipd-grid-overlay";
     overlay.dataset.gridOverlay = "";
@@ -3224,6 +3308,8 @@ function configureDialogForm(dialog, theme=getUITheme(), previewUrl=null, {width
     stage.append(overlay);
   }
   bindGridFields(form, {width, height, gridTools, previewImage: form.querySelector("[data-preview-image]")});
+  // One quiet tip at the top of the dialog (not in sample windows, the library skips them)
+  renderTip(dialog.element.querySelector(".window-content"), MODULE_ID, {app: dialog});
 }
 
 // The last target when it is reused, else the default target
@@ -4410,6 +4496,7 @@ async function restoreRecord(record) {
   }
   if ( restored ) {
     countFeature(MODULE_ID, "imageRestored");
+    tipUsed(MODULE_ID, "imageRestored");
     ui.notifications.info(localize("SIPD.Undo.Restored", {count: restored}));
   }
   if ( failed ) ui.notifications.warn(localize("SIPD.Undo.Failed", {count: failed}));
@@ -5242,7 +5329,7 @@ function sampleInternals() {
     }
   };
   return {
-    localize, escapeHtml, MODULE_ID, ACTIONS, CONTEXT_KINDS, openImport,
+    localize, escapeHtml, MODULE_ID, ACTIONS, CONTEXT_KINDS, openImport, tipListHtml: () => tipListHtml(MODULE_ID),
     detectGridFromFileName, defaultDocumentName, readMediaDimensions, describeOptimizationPlan,
     openBatch: async ({items, defaultName, key, prepare=null, optimize=null}) => {
       SAMPLE_OPTIMIZATION = optimize;

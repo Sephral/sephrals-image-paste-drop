@@ -96,8 +96,9 @@ A new scene gets a grid that fits the map. Where the grid comes from, in this or
 
 1. The file name says how big the squares are. It always wins, and then the picture is not searched.
 2. The grid printed on the map, found by the module (see [Finding the printed grid](#finding-the-printed-grid)).
-3. What you set in the dialog, by hand or by measuring.
-4. Otherwise the scene keeps Foundry's default of 100 pixels and the grid type of your game system.
+3. A cell size that fits the size of the image (see [Cell sizes from the image size](#cell-sizes-from-the-image-size)). Only one clear fit is preselected, otherwise you choose.
+4. What you set in the dialog, by hand or by measuring.
+5. Otherwise the scene keeps Foundry's default of 100 pixels and the grid type of your game system.
 
 File names:
 
@@ -118,10 +119,23 @@ When a map without a grid in its name becomes a new scene, the module looks at t
 
 * The module finds square grids and hexagons with a pointy top or a flat top. It tells them apart, and picks the odd or even variant of the hexagon type that needs the smaller shift.
 * It finds the size of a cell down to a fraction of a pixel and the position of the grid. Foundry's grid is then shifted onto the printed one (the scene shift of Foundry 14, the background offset of Foundry 13) and the scene is stretched by a few pixels where needed, see above.
-* A map without a printed grid, or with a grid too faint to be sure about, gets the note *No printed grid found*. The module does not guess: the default grid stays and nothing is drawn over the preview. The *Measure* button is outlined then, so the way out is right there.
+* A map without a printed grid, or with a grid too faint to be sure about, gets the calm note *No printed grid detected. Choose a cell size:* with the cell sizes that fit the image below it (see [Cell sizes from the image size](#cell-sizes-from-the-image-size)). The module does not guess the lines: nothing is drawn over the preview until you choose. The *Measure* button is outlined then, so the way out is right there.
+* The automatic search only runs for pictures that look like a battle map (see the rules below). A screenshot or an icon is left alone, the *Find grid* button still searches it.
 * The cells must be at least 20 pixels (Foundry's minimum) and the map at least 5 cells across. Grids with major lines every fifth cell are read as the finer grid when its lines are visible, else as the major one. Floors made of repeating tiles can look like a grid to the search. The preview is there for that reason.
 * The search works on a copy of the picture reduced to about 1200 pixels and takes one to two seconds. Linked images that the browser cannot read pixel by pixel are not searched. Videos are not searched.
 * The search needs the right to create scenes, so it only runs for GMs and Assistant GMs. The setting *Look for the grid on maps* turns the automatic search off. The buttons stay.
+
+### Cell sizes from the image size
+
+Battle maps are almost always made with a fixed number of pixels per cell, so the image size alone often tells the grid. A map of 2800 x 2000 pixels is 28 x 20 cells of 100 pixels. When neither the file name nor a printed grid names the grid, the row *Grid* shows quick choices such as *100 px · 28 × 20 squares*:
+
+* The sizes tried first are the ones maps are made with: 100, 70, 140, 50, 200, 150, 72, 128, 256 and 300 pixels, in this order. A side may be off by up to 2 pixels from a whole number of cells. Other sizes between 24 and 400 pixels follow only when they fit exactly.
+* A size fits fully when both sides hold a whole number of cells. A size that fits one side only (2800 x 2000 at 140 pixels is 20 x 14.3 cells) is offered after the full fits, with a tooltip that the other side ends in part of a square. Uncommon sizes only count when they fit fully.
+* Only sizes with 8 to 120 cells per side are offered, and at most six.
+* Only a clear winner is preselected: exactly one common size that fits both sides. The note then says *Taken from the image size*. With several fitting sizes, such as 100 and 50 and 200, nothing is preselected and you choose.
+* Hover or focus a choice to see its grid on the preview, click it to take it. Typing a size, measuring or a found printed grid replaces it. A shortcut that creates a scene takes a clear winner too, and so does a batch of scenes.
+
+An image looks like a battle map when its longer side has at least 1000 pixels, its shorter side at least 700 and the sides differ by at most a factor of 3. Common screen sizes such as 1920 x 1080 are no maps (a screenshot or a wallpaper). Only maps get the automatic printed grid search and the size choices.
 
 The buttons under the grid row:
 
@@ -305,6 +319,10 @@ Scene, tile and map pin targets stay GM only, because Foundry requires the Assis
 
 Note that "Upload Files" lets a player upload files into any existing folder of the Data directory, not only into the SIPD folders.
 
+## Did you know tips
+
+The import dialog shows one quiet tip at its top about a feature you have not used yet in this browser (cell sizes from the image size, measuring a grid, removing the background of a token picture, a token frame, WebP, putting back a replaced picture). *Show me* highlights the control, the arrow shows the next tip, the cross hides a tip for good in this world and *No tips* switches the tips off. The client setting *Show tips* brings them back. Nothing is sent. The sample window *Tips (Did you know?)* lists every tip.
+
 ## Settings
 
 Every user can configure on the module settings page:
@@ -356,7 +374,7 @@ With the GM’s consent only the active GM’s browser counts, and it sends at m
 * on how many of the last 30 days the module was used
 * how often images are pasted or dropped, several images are imported at once, and images go to a scene, a tile, a journal or map pin, a token or portrait, an item, or are shown to the players or posted in the chat
 * how often an image goes to the token, tile or sheet it was dropped or pasted onto, and how often the drop indicator appears
-* how often a printed grid is found on a map or not found, how often a grid is measured by hand, how many scenes get a grid fitted to the map, how many keep the found grid unchanged, how many get another grid after one was found (typed, measured or another grid type) and how many get a hexagon grid
+* how often a printed grid is found on a map or not found, how often a grid is measured by hand, how many scenes get a cell size from the image size, how many scenes get a grid fitted to the map, how many keep the found grid unchanged, how many get another grid after one was found (typed, measured or another grid type) and how many get a hexagon grid
 * how often a background is removed from a picture, and how often a frame is drawn into a token picture
 * how often an image becomes the picture of a map pin, a new outfit (also how often one is put on right away) and how often a shown picture is handled for Handout Lens
 * how often a replaced picture is put back, and how often *Upload as WebP* is ticked in the dialog while the setting is off
