@@ -8,10 +8,14 @@
  * and serves the single entry in the chat context menu, so a module released with an older copy keeps working. A file
  * holds the versions and active modules, the raw chat messages it is about and, per module, its settings, what it
  * made of those messages and its recent decisions. Chat text and whispers are part of it, so only GMs can save one.
+ *
+ * Since library 2 a file also holds a short summary at the top, the hosting, the errors and warnings of the session
+ * from every source (error notifications and uncaught errors, with the package their stack points to) and, per
+ * module, the core and system settings it depends on.
  */
 
-export const DEBUG_LIB_VERSION = 1;
-export const DEBUG_FILE_FORMAT = 1;
+export const DEBUG_LIB_VERSION = 2;
+export const DEBUG_FILE_FORMAT = 2;
 
 const REGISTRY_KEY = "sephralsDebugFiles";
 const TRACE_LIMIT = 300;
@@ -19,6 +23,9 @@ const RECENT_LIMIT = 20;
 
 /** Settings that never go into a debug file: the usage statistics keep the id of the world there. */
 const OMITTED_SETTINGS = /^usage/;
+
+/** Entries of the session log per level, the same message counts up instead of a new entry. */
+const LOG_LIMIT = 25;
 
 /* -------------------------------------------- */
 /*  Recent decisions                            */
@@ -140,6 +147,153 @@ export function recentMessages(limit = RECENT_LIMIT, filter = () => true) {
 }
 
 /* -------------------------------------------- */
+/*  Errors and warnings of the session          */
+/* -------------------------------------------- */
+
+/**
+ * A stack without host names and query strings, at most a few frames, without the frames of this library.
+ * @param {string} stack
+ * @param {number} [frames]
+ * @returns {string[]}
+ */
+export function cleanStack(stack, frames = 8) {
+  return String(stack ?? "").split("\n")
+    .filter((line) => !/\/debug-file\.mjs/.test(line))
+    // Only frames: "at fn (url:line:col)" in Chrome, "fn@url:line:col" in Firefox, not the message line
+    .filter((line) => /^\s*at\s|@/.test(line))
+    .map((line) => line.replace(/https?:\/\/[^/\s)]+/g, "").replace(/\?[^:\s)]*(?=:\d)/g, "").trim())
+    .filter(Boolean)
+    .slice(0, frames);
+}
+
+/**
+ * The package a stack points to: the first frame in a module or system (libWrapper only passes calls on), else core.
+ * @param {string[]} lines   Cleaned stack lines
+ * @returns {string}         "module:<id>", "system:<id>" or "core"
+ */
+export function stackOrigin(lines) {
+  for (const line of lines ?? []) {
+    if (!/:\d+:\d+\)?\s*$/.test(line)) continue;
+    const pkg = /\/(modules|systems)\/([A-Za-z0-9_.-]+)\//.exec(line);
+    if (!pkg || (pkg[2] === "lib-wrapper")) continue;
+    return `${pkg[1] === "systems" ? "system" : "module"}:${pkg[2]}`;
+  }
+  return "core";
+}
+
+/**
+ * The text of a logged value: the message of an error, a string as it is, other values as short JSON.
+ * @param {*} value
+ * @returns {string}
+ */
+function describe(value) {
+  if (value instanceof Error) return `${value.name && (value.name !== "Error") ? `${value.name}: ` : ""}${value.message}`;
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(toPlain(value)) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/**
+ * Add one error or warning to the session log of the registry.
+ * @param {{errors: object[], warnings: object[]}} log
+ * @param {"error"|"warning"} level
+ * @param {string} source   "notification", "uncaught" or "rejection"
+ * @param {*} value         The error or message
+ * @param {string} [callerStack]   Where it was raised, when the value brings no stack
+ */
+export function logEntry(log, level, source, value, callerStack = "") {
+  const list = level === "error" ? log.errors : log.warnings;
+  const message = describe(value).replace(/\s+/g, " ").trim().slice(0, 400);
+  if (!message) return;
+  const now = new Date().toISOString();
+  const same = list.find((entry) => (entry.message === message) && (entry.source === source));
+  if (same) {
+    same.count += 1;
+    same.last = now;
+    return;
+  }
+  const stack = cleanStack((value instanceof Error) && value.stack ? value.stack : callerStack);
+  list.push({ at: now, last: now, count: 1, source, message, origin: stackOrigin(stack), stack });
+  if (list.length > LOG_LIMIT) list.splice(0, list.length - LOG_LIMIT);
+}
+
+/**
+ * Listen for errors and warnings of every package from the first copy of library 2 on: error and warning
+ * notifications (Foundry and modules report failed actions that way, also in its settings window) and uncaught errors.
+ * The console itself stays untouched, so its messages keep pointing to their own source.
+ */
+function installSessionLog() {
+  const reg = registry();
+  reg.log ??= { errors: [], warnings: [] };
+  if (reg.logInstalled) return;
+  const Notifications = globalThis.foundry?.applications?.ui?.Notifications;
+  const proto = Notifications?.prototype;
+  if (!proto || (typeof proto.notify !== "function")) return;
+  reg.logInstalled = true;
+  const notify = proto.notify;
+  proto.notify = function (message, type, ...rest) {
+    try {
+      if (["error", "warning", "warn"].includes(type)) logEntry(reg.log, type === "error" ? "error" : "warning", "notification", message, new Error().stack);
+    } catch {
+      // The log never stands in the way of a notification
+    }
+    return notify.call(this, message, type, ...rest);
+  };
+  globalThis.addEventListener?.("error", (event) => {
+    try { logEntry(reg.log, "error", "uncaught", event.error ?? event.message); } catch { /* ignore */ }
+  });
+  globalThis.addEventListener?.("unhandledrejection", (event) => {
+    try { logEntry(reg.log, "error", "rejection", event.reason); } catch { /* ignore */ }
+  });
+}
+
+/**
+ * Where the world runs: the hosting service as far as it can be told, desktop app or browser, the Foundry build.
+ * No address of the server.
+ * @returns {object}
+ */
+export function collectHosting() {
+  const host = String(globalThis.location?.hostname ?? "").toLowerCase();
+  const agent = String(globalThis.navigator?.userAgent ?? "");
+  let service = "own server or other host";
+  if (globalThis.ForgeVTT?.usingTheForge || /(^|\.)forge-vtt\.com$/.test(host)) service = "The Forge";
+  else if (/(^|\.)moltenhosting\.com$/.test(host)) service = "Molten Hosting";
+  else if ((host === "localhost") || /^127\./.test(host) || (host === "::1")) service = "this computer";
+  else if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) service = "local network";
+  const release = globalThis.game?.release ?? {};
+  return {
+    service,
+    app: /Electron/i.test(agent) ? "desktop app" : "browser",
+    build: release.build ?? null,
+    generation: release.generation ?? null,
+    channel: release.channel ?? null
+  };
+}
+
+/**
+ * Core and system settings a module depends on, as this user sees them. Unknown keys stay out.
+ * @param {string[]} keys   "namespace.key"
+ * @returns {object}
+ */
+export function relatedSettings(keys) {
+  const values = {};
+  const settings = globalThis.game?.settings;
+  for (const full of keys ?? []) {
+    if (!settings?.settings?.has?.(full)) continue;
+    const at = full.indexOf(".");
+    try {
+      values[full] = toPlain(settings.get(full.slice(0, at), full.slice(at + 1)));
+    } catch {
+      values[full] = "(unreadable)";
+    }
+  }
+  return values;
+}
+
+/* -------------------------------------------- */
 /*  Registry of the modules                     */
 /* -------------------------------------------- */
 
@@ -155,6 +309,9 @@ export function recentMessages(limit = RECENT_LIMIT, filter = () => true) {
  * @property {() => {messages?: ChatMessage[], details?: object}} [recent]   The module's own recent picture (may be async)
  * @property {DebugTrace} [trace]                    The recent decisions of the module
  * @property {string[]} [omitSettings]               Settings to leave out
+ * @property {() => string} [summary]                One line for the summary at the top (library 2)
+ * @property {string[]|(() => string[])} [relatedSettings]   Core and system settings ("namespace.key") the module
+ *   depends on, their values go into its part (library 2)
  */
 
 function registry() {
@@ -169,6 +326,7 @@ let hookRegistered = false;
 function claim() {
   const reg = registry();
   if (DEBUG_LIB_VERSION > reg.version) Object.assign(reg, { version: DEBUG_LIB_VERSION, owner: SELF });
+  installSessionLog();
 }
 claim();
 
@@ -257,9 +415,11 @@ export async function buildDebugFile(message = null) {
   const modules = {};
   for (const provider of registry().providers.values()) {
     if (message && !appliesTo(provider, message)) continue;
+    const related = typeof provider.relatedSettings === "function" ? safeCall(provider.relatedSettings) : provider.relatedSettings;
     const part = {
       version: globalThis.game?.modules?.get?.(provider.moduleId)?.version ?? "",
       settings: moduleSettings(provider.moduleId, { omit: provider.omitSettings ?? [] }),
+      related: relatedSettings(Array.isArray(related) ? related : []),
       details: null,
       trace: [],
       error: null
@@ -280,15 +440,59 @@ export async function buildDebugFile(message = null) {
     modules[provider.moduleId] = part;
   }
   const time = (entry) => Number(entry?.timestamp ?? entry?._source?.timestamp ?? 0);
+  const environment = collectEnvironment();
+  const hosting = collectHosting();
+  const log = toPlain(registry().log ?? { errors: [], warnings: [] });
   return {
     format: DEBUG_FILE_FORMAT,
+    summary: summarize(environment, hosting, log, modules),
     createdAt: new Date().toISOString(),
     subject: message ? "message" : "recent",
     messageId: message?.id ?? null,
-    environment: collectEnvironment(),
+    environment: { ...environment, hosting },
+    log,
     messages: Array.from(messages.values()).sort((a, b) => time(a) - time(b)).map(messageData).filter(Boolean),
     modules
   };
+}
+
+function safeCall(fn) {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The short readable lines at the top of the file: where the world runs, the errors of the session by origin and one
+ * line per module.
+ * @param {object} environment
+ * @param {object} hosting
+ * @param {{errors: object[], warnings: object[]}} log
+ * @param {object} modules   The parts of the file by module id
+ * @returns {string[]}
+ */
+export function summarize(environment, hosting, log, modules) {
+  const count = (list) => list.reduce((sum, entry) => sum + (entry.count ?? 1), 0);
+  const byOrigin = {};
+  for (const entry of log.errors ?? []) byOrigin[entry.origin] = (byOrigin[entry.origin] ?? 0) + (entry.count ?? 1);
+  const origins = Object.entries(byOrigin).sort((a, b) => b[1] - a[1]).map(([origin, n]) => `${origin.replace(/^(module|system):/, "")} ${n}`);
+  const errors = count(log.errors ?? []);
+  const lines = [
+    [`Foundry ${environment.foundry}`, environment.system.replace("@", " "), hosting.service, hosting.app,
+      `${environment.activeModules?.length ?? 0} active modules`].join(" · "),
+    `Errors this session: ${errors}${origins.length ? ` (${origins.join(", ")})` : ""} · warnings: ${count(log.warnings ?? [])}`
+  ];
+  for (const [id, part] of Object.entries(modules)) {
+    const provider = registry().providers.get(id);
+    const title = String(globalThis.game?.modules?.get?.(id)?.title ?? id).replace(/^Sephral[’']s /, "");
+    const own = byOrigin[`module:${id}`] ?? 0;
+    const extra = typeof provider?.summary === "function" ? safeCall(provider.summary) : null;
+    lines.push([`${title} ${part.version}`, extra, `${own} ${own === 1 ? "error" : "errors"} of its own`, part.error ? "its part failed" : null]
+      .filter(Boolean).join(" · "));
+  }
+  return lines;
 }
 
 function download(name, text) {
