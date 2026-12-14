@@ -16,7 +16,7 @@
  */
 
 export const HUB_LIB_VERSION = 5;
-export const CATALOG_REVISION = 2026112203;
+export const CATALOG_REVISION = 2026121401;
 
 const REGISTRY_KEY = "sephralsHub";
 const WINDOW_ID = "sephrals-hub";
@@ -83,7 +83,7 @@ const CATALOG = [
   { id: "sephrals-handout-lens", title: "Handout Lens", listed: true,
     text: { en: "Zoom, pan and a reading lens for every picture you show your players.",
       de: "Zoomen, verschieben und eine Leselupe für jedes Bild, das du deinen Spielern zeigst." } },
-  { id: "sephrals-deep-tables", title: "Deep Tables", listed: false, supports: ["crucible", "dnd5e", "swade"],
+  { id: "sephrals-deep-tables", title: "Deep Tables", listed: true, supports: ["crucible", "dnd5e", "swade"],
     text: { en: "Roll tables with a look first, ready tables in the box, rows that fit the moment and results that act.",
       de: "Würfeltabellen mit Vorschau, fertigen Tabellen zum Start, Zeilen passend zur Lage und Ergebnissen, die handeln." } },
   { id: "sephrals-file-commander", title: "File Commander", listed: true,
@@ -104,7 +104,7 @@ const CATALOG = [
   { id: "sephrals-lunar-almanac", title: "Lunar Almanac", listed: true, needs: "ember",
     text: { en: "Ember's moons and inner realms with their phases at a glance.",
       de: "Embers Monde und innere Reiche mit ihren Phasen auf einen Blick." } },
-  { id: "sephrals-map-pins", title: "Map Pins", listed: false,
+  { id: "sephrals-map-pins", title: "Map Pins", listed: true,
     text: { en: "Readable map pins, places your players discover, areas, routes and where the party is right now.",
       de: "Lesbare Kartenpins, Orte, die deine Spieler entdecken, Gebiete, Routen und wo die Gruppe gerade ist." } },
   { id: "sephrals-map-knowledge", title: "Map Knowledge", listed: true, core: 14,
@@ -146,13 +146,13 @@ const CATALOG = [
   { id: "sephrals-token-tooltips", title: "Token Tooltips", listed: true, supports: TOOLTIP_SYSTEMS,
     text: { en: "Health, armor and conditions when you hover over a token.",
       de: "Leben, Rüstung und Zustände, sobald du über ein Token fährst." } },
-  { id: "sephrals-token-wardrobe", title: "Token Wardrobe", listed: false, supports: ["dnd5e", "pf2e", "swade", "crucible"],
+  { id: "sephrals-token-wardrobe", title: "Token Wardrobe", listed: true, supports: ["dnd5e", "pf2e", "swade", "crucible"],
     text: { en: "Outfits for every character, a conversation stage with backdrops and crowds where nobody looks the same.",
       de: "Outfits für jede Figur, eine Gesprächsbühne mit Kulissen und Gruppen, in denen keiner gleich aussieht." } },
   { id: "sephrals-translator", title: "Translator", listed: false,
     text: { en: "Translate a module into your language and see every word at once in its real windows.",
       de: "Übersetze ein Modul in deine Sprache und sieh jedes Wort sofort in seinen echten Fenstern." } },
-  { id: "sephrals-update-guard", title: "Update Guard", listed: false,
+  { id: "sephrals-update-guard", title: "Update Guard", listed: true,
     text: { en: "Is your world ready for tonight? Errors of your players, modules in each other's way and the way back.",
       de: "Ist deine Welt bereit für heute Abend? Fehler deiner Spieler, Module, die sich in die Quere kommen, und der Weg zurück." } },
   { id: "sephrals-vista-portrait-switcher", title: "Vista Portrait Switcher", listed: true, needs: "ember",
