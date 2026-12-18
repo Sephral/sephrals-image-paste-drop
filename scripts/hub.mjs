@@ -16,7 +16,7 @@
  */
 
 export const HUB_LIB_VERSION = 5;
-export const CATALOG_REVISION = 2026121401;
+export const CATALOG_REVISION = 2026121803;
 
 const REGISTRY_KEY = "sephralsHub";
 const WINDOW_ID = "sephrals-hub";
@@ -113,6 +113,9 @@ const CATALOG = [
   { id: "sephrals-module-loadouts", title: "Module Loadouts", listed: true,
     text: { en: "Save your active modules as loadouts and switch with one click.",
       de: "Speichere deine aktiven Module als Loadouts und wechsle mit einem Klick." } },
+  { id: "sephrals-party-beacon", title: "Party Beacon", listed: false,
+    text: { en: "Mark the party on the world map and open its members, inventory, treasury and notes in one window.",
+      de: "Markiere die Gruppe auf der Weltkarte und öffne Mitglieder, Inventar, Kasse und Notizen in einem Fenster." } },
   { id: "sephrals-performance-doctor", title: "Performance Doctor", listed: false,
     text: { en: "Finds out why Foundry runs slowly and helps fix it.",
       de: "Findet heraus, warum Foundry langsam läuft, und hilft beim Beheben." } },
@@ -162,6 +165,9 @@ const CATALOG = [
 
 /** Modules that use each other: module gains something in a world where with is active. */
 const INTEGRATIONS = [
+  { module: "sephrals-party-beacon", with: "sephrals-loot-ledger",
+    text: { en: "Shows the party inventory and the treasury of the Loot Ledger in the party window.",
+      de: "Zeigt das Inventar und die Kasse des Loot Ledgers im Gruppenfenster." } },
   { module: "sephrals-session-chronicle", with: "sephrals-combat-log-stats",
     text: { en: "Writes the fights from Combat Log & Stats into the recap of every game night.",
       de: "Schreibt die Kämpfe aus Combat Log & Stats in den Rückblick auf jeden Spielabend." } },
