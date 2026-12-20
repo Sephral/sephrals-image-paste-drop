@@ -16,7 +16,7 @@
  */
 
 export const HUB_LIB_VERSION = 5;
-export const CATALOG_REVISION = 2026121803;
+export const CATALOG_REVISION = 2026122002;
 
 const REGISTRY_KEY = "sephralsHub";
 const WINDOW_ID = "sephrals-hub";
@@ -155,6 +155,9 @@ const CATALOG = [
   { id: "sephrals-translator", title: "Translator", listed: false,
     text: { en: "Translate a module into your language and see every word at once in its real windows.",
       de: "Übersetze ein Modul in deine Sprache und sieh jedes Wort sofort in seinen echten Fenstern." } },
+  { id: "sephrals-undo", title: "Undo", listed: false,
+    text: { en: "Take back what changed in your world, from a wrong hit to a deleted token, one step at a time.",
+      de: "Nimm zurück, was sich in deiner Welt geändert hat, vom falschen Treffer bis zum gelöschten Token, Schritt für Schritt." } },
   { id: "sephrals-update-guard", title: "Update Guard", listed: true,
     text: { en: "Is your world ready for tonight? Errors of your players, modules in each other's way and the way back.",
       de: "Ist deine Welt bereit für heute Abend? Fehler deiner Spieler, Module, die sich in die Quere kommen, und der Weg zurück." } },
