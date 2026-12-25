@@ -102,6 +102,7 @@ import {
 import {countFeature, registerUsage} from "./usage.mjs";
 import {registerDebugMenu, registerDebugProvider, saveDebugFile as saveSharedDebugFile} from "./debug-file.mjs";
 import {partnerHint, registerHubModule} from "./hub.mjs";
+import {registerTools} from "./menu.mjs";
 import {registerTips, renderTip, tipListHtml, tipUsed} from "./tips.mjs";
 import {
   LENS_ID,
@@ -452,6 +453,7 @@ function resetModuleTranslations() {
 
 Hooks.once("init", () => {
   registerHubModule({moduleId: MODULE_ID, tested: TESTED_VERSIONS});
+  registerTools(MODULE_ID, {tools: [{id: "insert", title: "SIPD.Menu.Insert", icon: "fa-solid fa-paste", category: "scene", order: 25, visible: () => canCurrentUserUseTool(), open: () => insertFromMenu()}]});
   registerTips(MODULE_ID, IMPORT_TIPS);
   game.settings.register(MODULE_ID, UI_LANGUAGE_SETTING, {
     scope: "client",
@@ -1583,6 +1585,23 @@ function onQuickInsertKey(quickTarget) {
     ui.notifications.error(localize("SIPD.Notification.Error", {message: error.message ?? String(error)}));
   });
   return true;
+}
+
+// The menu "Module tools" does what a paste does: the copied picture opens in the import dialog. Without access to the
+// clipboard, or with nothing on it, it says how to get a picture in.
+async function insertFromMenu() {
+  try {
+    const sources = await readClipboardSources();
+    if ( sources?.length ) {
+      if ( !(audioImportEnabled() && sources.some(source => (typeof source !== "string") && mayBeAudio(source))) ) countFeature(MODULE_ID, "imagePaste");
+      await importSources(sources, {context: null});
+    }
+    else if ( game.settings.get(MODULE_ID, ENABLE_PASTE_SETTING) ) ui.notifications.info(localize("SIPD.Menu.Paste"));
+    else armQuickTarget(QUICK_TARGETS.DEFAULT);
+  } catch (error) {
+    console.error(`${MODULE_ID} | Import from the menu failed`, error);
+    ui.notifications.error(localize("SIPD.Notification.Error", {message: error.message ?? String(error)}));
+  }
 }
 
 // The target waits already while the clipboard is read: a paste during a permission prompt or Firefox's paste button

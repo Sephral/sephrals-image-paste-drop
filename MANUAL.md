@@ -351,6 +351,16 @@ The gear in the title bar of the import window closes it and opens these setting
 
 *Save debug file* (GM) saves a file for bug reports, see [Debug file](#debug-file).
 
+## Module tools
+
+When Sephral's modules bring more than two tools, one button in the token controls on the left collects them: *Sephral’s Module Tools* (grid icon). A click opens a small window that lists every tool by name, sorted into categories. With many modules it has a tab for each category, a search and the tools used last. It only shows what this user may use.
+
+The star behind a name keeps a tool in the bar, right below the button, and another click takes it out again. Every user decides this for themselves. Until then a few tools are chosen. Switches that show a state, for example a running recording, always stay in the bar, and so do the buttons of all other modules.
+
+Arrow keys move through the list, Enter opens a tool and Escape closes the window. With one or two tools there is no such button, and the modules keep their own buttons in the bar.
+
+This module is listed as *Insert picture*. It opens the import dialog with the copied picture, exactly like Ctrl+V. When the browser does not hand out the clipboard, a notice says how to get a picture in.
+
 ## Debug file
 
 For bug reports, the GM saves one file about all of Sephral’s modules in this world: `Save debug file` in the module settings, or `Save Debug File (Sephral’s Modules)` in the context menu of a chat message. It holds the versions of Foundry, the system and the active modules, the settings of the modules and what they recorded, for Image Paste & Drop the storage folder, what players may do and upload, whether the browser allows reading the clipboard, the shortcuts and the images of its chat posts. Macros call `game.modules.get("sephrals-image-paste-drop").api.saveDebugFile()`.

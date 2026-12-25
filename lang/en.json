@@ -168,6 +168,8 @@
   "SIPD.Keybindings.QuickInsert.Hint": "Sends the copied image straight to the target the import dialog would preselect.",
   "SIPD.Keybindings.QuickShare.Name": "Show the copied image to the players",
   "SIPD.Keybindings.QuickShare.Hint": "Shows the copied image to all connected players at once, without the dialog.",
+  "SIPD.Menu.Insert": "Insert picture",
+  "SIPD.Menu.Paste": "Copy a picture and press Ctrl+V, or drag it into Foundry.",
   "SIPD.Quick.Armed": "Press Ctrl+V now. The image goes straight to: {target}",
   "SIPD.Quick.Unavailable": "Not possible right now: {target}. Pick a target in the dialog.",
   "SIPD.Drop.Target.SceneNew": "New scene",

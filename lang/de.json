@@ -168,6 +168,8 @@
   "SIPD.Keybindings.QuickInsert.Hint": "Schickt das kopierte Bild direkt an das Ziel, das der Einfüge-Dialog vorauswählen würde.",
   "SIPD.Keybindings.QuickShare.Name": "Kopiertes Bild den Spielern zeigen",
   "SIPD.Keybindings.QuickShare.Hint": "Zeigt das kopierte Bild sofort allen verbundenen Spielern, ohne Dialog.",
+  "SIPD.Menu.Insert": "Bild einfügen",
+  "SIPD.Menu.Paste": "Kopiere ein Bild und drück Strg+V, oder zieh es in Foundry hinein.",
   "SIPD.Quick.Armed": "Drück jetzt Strg+V. Das Bild geht direkt an: {target}",
   "SIPD.Quick.Unavailable": "Gerade nicht möglich: {target}. Wähle im Dialog ein Ziel.",
   "SIPD.Drop.Target.SceneNew": "Neue Szene",
