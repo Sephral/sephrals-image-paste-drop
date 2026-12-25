@@ -787,6 +787,13 @@
   animation: sipd-tip-in 260ms ease-out;
 }
 
+/* During a fight, under an open window and while First Table speaks. Foundry fades its buttons, they would stay a moment. */
+.sipd-drop-tip.is-away,
+.sipd-drop-tip.is-away * {
+  visibility: hidden;
+  transition: none;
+}
+
 .sipd-drop-tip.is-leaving {
   opacity: 0;
   transform: translate(-50%, 12px);

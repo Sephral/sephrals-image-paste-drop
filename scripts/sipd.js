@@ -5271,7 +5271,47 @@ function showDropTip() {
   const tip = buildDropTip({onDismiss: () => void game.settings.set(MODULE_ID, DROP_TIP_SETTING, true)});
   document.body.append(tip);
   keepAboveHotbar(tip);
+  keepOutOfTheWay(tip);
   return tip;
+}
+
+// The tip steps back during a fight, under open windows and while First Table speaks to the user, and comes back afterwards.
+function keepOutOfTheWay(tip) {
+  const events = ["createCombat", "updateCombat", "deleteCombat", "canvasReady", "renderApplicationV2", "closeApplicationV2",
+    "renderApplication", "closeApplication", "sephrals-first-table.free"];
+  const place = () => {
+    if ( !tip.isConnected ) {
+      for ( const name of events ) Hooks.off(name, later);
+      cards?.disconnect();
+      window.removeEventListener("pointerup", later);
+      window.removeEventListener("resize", later);
+      return;
+    }
+    const guiding = game.modules.get("sephrals-first-table")?.api?.isGuiding?.();
+    tip.classList.toggle("is-away", Boolean(game.combat?.started || guiding) || isUnderWindow(tip));
+  };
+  // A window that just closed is still there for a moment
+  const later = () => void setTimeout(place, 300);
+  for ( const name of events ) Hooks.on(name, later);
+  // The card of First Table is no application, it only turns up in the page
+  const cards = globalThis.MutationObserver ? new MutationObserver(later) : null;
+  cards?.observe(document.body, {childList: true});
+  window.addEventListener("pointerup", later);
+  window.addEventListener("resize", later);
+  place();
+}
+
+// Does an open window or the card of First Table lie over the element?
+function isUnderWindow(element) {
+  const own = element.getBoundingClientRect();
+  const covers = rect => (rect.left < own.right) && (rect.right > own.left) && (rect.top < own.bottom) && (rect.bottom > own.top);
+  if ( [...document.querySelectorAll("body > .sft-card")].some(card => covers(card.getBoundingClientRect())) ) return true;
+  const apps = [...(foundry.applications?.instances?.values?.() ?? [])].filter(app => app.hasFrame && !app.minimized)
+    .concat(Object.values(ui.windows ?? {}).filter(app => !app._minimized));
+  return apps.some(app => {
+    const frame = (app.element instanceof HTMLElement) ? app.element : app.element?.[0];
+    return frame?.isConnected ? covers(frame.getBoundingClientRect()) : false;
+  });
 }
 
 // The tip stands above the hotbar, which takes two rows in a narrow window.
