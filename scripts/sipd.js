@@ -5251,7 +5251,27 @@ function showDropTip() {
 
   const tip = buildDropTip({onDismiss: () => void game.settings.set(MODULE_ID, DROP_TIP_SETTING, true)});
   document.body.append(tip);
+  keepAboveHotbar(tip);
   return tip;
+}
+
+// The tip stands above the hotbar, which takes two rows in a narrow window.
+function keepAboveHotbar(tip) {
+  const hotbar = document.getElementById("hotbar");
+  if ( !hotbar ) return;
+  const place = () => {
+    if ( !tip.isConnected ) {
+      window.removeEventListener("resize", place);
+      observer?.disconnect();
+      return;
+    }
+    const top = hotbar.getBoundingClientRect().top;
+    if ( top > 0 ) tip.style.bottom = `${Math.round(window.innerHeight - top) + 20}px`;
+  };
+  const observer = globalThis.ResizeObserver ? new ResizeObserver(place) : null;
+  observer?.observe(hotbar);
+  window.addEventListener("resize", place);
+  place();
 }
 
 // The tip element for the current user. onDismiss runs when one of its buttons is used (the tip then fades out).
