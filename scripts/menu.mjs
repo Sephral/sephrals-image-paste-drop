@@ -18,6 +18,8 @@ const REGISTRY_KEY = "sephralsMenu";
 const TOOL = "sephrals-menu";
 const PANEL_ID = "sephrals-menu";
 const STYLE_ID = "sephrals-menu-styles";
+/** Cards of our modules that float over the canvas: the tour of First Table, the tip of Image Paste & Drop. */
+const CARDS = "body > .sft-card, body > .sipd-drop-tip";
 /** The flag of a user with the keys of the tools beside the button. The scope "world" is there without any module. */
 const FLAG_SCOPE = "world";
 const FLAG_KEY = "sephralsMenuPins";
@@ -341,7 +343,7 @@ function search(groups, query, moduleTitle = () => "") {
 /* -------------------------------------------- */
 
 /** What the bar and the panel show now. The panel reads it, the hook writes it. */
-const state = {groups: [], tools: [], pins: [], bar: new Map(), panel: null, tab: null, query: "", rest: 0};
+const state = {groups: [], tools: [], pins: [], bar: new Map(), panel: null, tab: null, query: "", rest: 0, ground: null};
 
 function install() {
   let hook = globalThis.Hooks.on("getSceneControlButtons", onControls);
@@ -603,6 +605,16 @@ function place() {
   const inside = (value, size, whole) => Math.max(8, Math.min(value, whole - size - 8));
   panel.style.left = `${Math.round(inside(edge + (8 * factor), width, globalThis.innerWidth))}px`;
   panel.style.top = `${Math.round(inside(from.top, height, globalThis.innerHeight))}px`;
+  clearGround();
+}
+
+/** A card of our modules that floats over the canvas steps back as long as the panel would lie over it. */
+function clearGround() {
+  const own = state.panel?.getBoundingClientRect();
+  for ( const card of document.querySelectorAll(CARDS) ) {
+    const box = card.getBoundingClientRect();
+    card.classList.toggle("sephrals-menu-aside", !!own && (own.left < box.right) && (box.left < own.right) && (own.top < box.bottom) && (box.top < own.bottom));
+  }
 }
 
 function toggle() {
@@ -626,6 +638,9 @@ function open() {
   globalThis.addEventListener("pointerdown", onOutside, true);
   globalThis.addEventListener("keydown", onKey, true);
   globalThis.addEventListener("resize", refresh);
+  // A card may also appear while the panel is open
+  state.ground = new MutationObserver(clearGround);
+  state.ground.observe(document.body, {childList: true});
   draw();
   mark();
   // On a phone or tablet a focused field would bring up the keyboard
@@ -639,8 +654,10 @@ function close({focus = false} = {}) {
   globalThis.removeEventListener("keydown", onKey, true);
   globalThis.removeEventListener("resize", refresh);
   game().tooltip?.deactivate?.();
+  state.ground?.disconnect();
   state.panel?.remove();
   state.panel = null;
+  clearGround();
   mark();
   if ( focus ) launcher()?.focus({preventScroll: true});
 }
@@ -764,6 +781,8 @@ const STYLE = `@layer modules {
   background: var(--menu-row); color: var(--menu-ink); font: inherit; user-select: text; }
 .sephrals-menu .sephrals-menu-find input::placeholder { color: var(--menu-soft); opacity: 1; }
 .sephrals-menu .sephrals-menu-find input:focus { border-color: var(--menu-hot); }
+/* Core fades buttons for half a second, without this they would stay behind alone */
+.sephrals-menu-aside, .sephrals-menu-aside * { visibility: hidden !important; transition: none !important; }
 #scene-controls:has(.sephrals-menu-open) { opacity: 1; }
 #scene-controls button.sephrals-menu-open { border-color: #fff; background: #c9593f; color: #fff; }
 #scene-controls button.sephrals-menu-dot { position: relative; }
