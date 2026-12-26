@@ -832,6 +832,14 @@ export async function quietly(task) {
   }
 }
 
+/** True when Foundry's settings have a tab for the module: only a menu or a visible setting makes one. */
+export function hasSettings(moduleId, settings = globalThis.game?.settings) {
+  if (typeof registry().modules.get(moduleId)?.openSettings === "function") return true;
+  const own = (entries, shown = () => true) =>
+    Array.from(entries?.values?.() ?? []).some((entry) => entry.namespace === moduleId && shown(entry));
+  return own(settings?.menus) || own(settings?.settings, (setting) => setting.config);
+}
+
 /** Foundry's settings on the tab of a module. */
 async function openSettings(moduleId) {
   const custom = registry().modules.get(moduleId)?.openSettings;
@@ -1268,7 +1276,7 @@ function moduleRow(module, entry) {
   let actions = "";
   if (module.active) {
     actions = iconButton("selfTest", module.id, text("selfTest"), "fa-solid fa-stethoscope")
-      + iconButton("settings", module.id, text("settings"), "fa-solid fa-gear");
+      + (hasSettings(module.id) ? iconButton("settings", module.id, text("settings"), "fa-solid fa-gear") : "");
   } else if (!missing.length) {
     actions = `<button type="button" class="sh-button" data-action="enable" data-module="${escape(module.id)}">`
       + `<i class="fa-solid fa-power-off" aria-hidden="true"></i> ${escape(text("enable"))}</button>`;
