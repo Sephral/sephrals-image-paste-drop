@@ -54,9 +54,31 @@ const TEXTS = {
   }
 };
 
-/** A text of the library in the language of Foundry (English where it has none). */
+/** The module this copy belongs to, read from its own address. */
+const OWN_MODULE = /\/modules\/([^/]+)\//.exec(import.meta.url)?.[1];
+
+/**
+ * The interface language the user fixed for a module ("uiLanguage", or "language"), else null (it follows Foundry).
+ * @param {string} [moduleId]
+ * @returns {string|null}
+ */
+export function fixedLanguage(moduleId = OWN_MODULE) {
+  try {
+    const settings = globalThis.game?.settings;
+    for ( const key of ["uiLanguage", "language"] ) {
+      if ( !moduleId || !settings?.settings?.has?.(`${moduleId}.${key}`) ) continue;
+      const value = settings.get(moduleId, key);
+      if ( (typeof value === "string") && TEXTS[value] ) return value;
+    }
+  } catch {
+    // The setting is not readable yet
+  }
+  return null;
+}
+
+/** A text of the library in the language the module shows, else that of Foundry (English where it has none). */
 export function sampleText(key) {
-  const lang = globalThis.game?.i18n?.lang ?? "en";
+  const lang = fixedLanguage() ?? globalThis.game?.i18n?.lang ?? "en";
   return TEXTS[lang]?.[key] ?? TEXTS.en[key] ?? key;
 }
 

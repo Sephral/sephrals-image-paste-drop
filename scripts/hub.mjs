@@ -15,7 +15,7 @@
  * or switched on. Only actions, never which module, and only where the GM agreed to the usage statistics.
  */
 
-export const HUB_LIB_VERSION = 5;
+export const HUB_LIB_VERSION = 6;
 export const CATALOG_REVISION = 2026122002;
 
 const REGISTRY_KEY = "sephralsHub";
@@ -468,9 +468,10 @@ export function registerHubModule(module) {
   const game = globalThis.game;
   if (!globalThis.foundry?.applications?.api || (typeof game?.settings?.registerMenu !== "function")) return;
   game.settings.registerMenu(module.moduleId, "sephralsModules", {
-    name: text("menuName"),
-    label: text("menuLabel"),
-    hint: text("menuHint"),
+    // Read when the settings are shown: Foundry's language is not there yet in the init hook
+    get name() { return text("menuName"); },
+    get label() { return text("menuLabel"); },
+    get hint() { return text("menuHint"); },
     icon: "fa-solid fa-layer-group",
     type: hubMenuType(),
     restricted: true

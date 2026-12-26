@@ -216,21 +216,15 @@ export function registerTips(moduleId, tips, {lang} = {}) {
   try {
     if ( !globalThis.game?.settings?.settings?.has(`${moduleId}.${SETTING}`) ) {
       globalThis.game?.settings?.register(moduleId, SETTING, {
-        name: tipsText("settingName"),
-        hint: tipsText("settingHint"),
+        // Read when the settings are shown: Foundry's language is not there yet in the init hook, and a module may
+        // change its own language later
+        get name() { return tipsText("settingName", {}, moduleId); },
+        get hint() { return tipsText("settingHint", {}, moduleId); },
         scope: "client",
         config: true,
         type: Boolean,
         default: true,
         onChange: () => current.delete(moduleId)
-      });
-      // The module's own language setting is only readable once every setting is registered: name the setting again then,
-      // so it reads in the same language as the module's other settings
-      globalThis.Hooks?.once?.("ready", () => {
-        const config = globalThis.game?.settings?.settings?.get(`${moduleId}.${SETTING}`);
-        if ( !config ) return;
-        config.name = tipsText("settingName", {}, moduleId);
-        config.hint = tipsText("settingHint", {}, moduleId);
       });
     }
   } catch {
